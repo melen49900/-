@@ -955,17 +955,17 @@ const RELICS = [
     eff:lv=>`金幣及強化石皆 ×${fmtX(Math.pow(1+lv*0.001, relicLv('midas')+relicLv('bowl')))}（點石成金 Lv.${relicLv('midas')}＋聚寶盆 Lv.${relicLv('bowl')}）` },
   { key:'beast',   icon:'🦖', name:'巨獸斬殺者',
     // 解鎖：無（與神器開啟共同）；效果：對王傷害 ×1.015^神器等級
-    // 上限：基礎 150；與收割者鐮刀同時達到上限時，兩者上限各 +10（無上限，兩者上限始終相差 50）
+    // 上限：基礎 150；與收割者鐮刀、荒蕪毀滅同時滿等且神器總等級 > 99% 時，三者上限各 +10（可重複）
     get max(){ return 150 + beastReaperBonus(); },
     desc:'對王傷害每神器等級皆額外增加1.5%',
     eff:lv=>`對王傷害 ×${fmtX(Decimal.pow(1.015, lv))}` },
   { key:'reaper',  icon:'🌾', name:'收割者鐮刀',
     // 解鎖：無（與神器開啟共同）；效果：對小怪（鋼鐵敵人除外）傷害 ×1.015^神器等級
-    get max(){ return 100 + beastReaperBonus(); },   // 基礎 100，與巨獸斬殺者同步 +10
+    get max(){ return 100 + beastReaperBonus(); },   // 基礎 100，與巨獸斬殺者、荒蕪毀滅同步 +10
     desc:'對小怪傷害(鋼鐵除外)每神器等級皆額外增加1.5%',
     eff:lv=>`對小怪傷害(鋼鐵除外) ×${fmtX(Decimal.pow(1.015, lv))}` },
   { key:'ruin',    icon:'💀', name:'荒蕪毀滅',
-    get max(){ return 150 + beastReaperBonus(); },   // 與巨獸斬殺者相同且同步增加
+    get max(){ return 150 + beastReaperBonus(); },   // 基礎 150，與巨獸斬殺者相同且同步增加
     desc:'技能效果每層皆額外增加1.5%',
     eff:lv=>`技能效果皆 ×${fmtX(Math.pow(1.015, lv))}` },
   { key:'fire',    icon:'🌋', name:'火神咆哮',       max:100,
@@ -1009,11 +1009,31 @@ const RELICS = [
     eff:lv=>`最大生命及攻擊力 ×${fmtX(Decimal.pow(1.018,lv))}` },
 ];
 const VOID_UNLOCK_CLEAR = 110;
-// 巨獸斬殺者（基礎上限 150）與收割者鐮刀（基礎上限 100）同時達到上限時，兩者上限各 +10，可無限重複（兩者上限始終相差 50）
+// 神器上限調整：巨獸斬殺者（基礎 150）、收割者鐮刀（基礎 100）與荒蕪毀滅（基礎 150）同時達到上限，且神器總等級 > 神器總上限的 99% 時，
+// 三者上限各 +10，可重複（巨獸與荒蕪上限相同，與收割者始終相差 50）
+const RELIC_BONUS_KEYS = ['beast','reaper','ruin'];
+const RELIC_BONUS_BASE = { beast:150, reaper:100, ruin:150 };
+const RELIC_BONUS_RATIO = 0.99;
 function beastReaperBonus(){
-  const b = relicLv('beast'), r = relicLv('reaper');
+  // 其他神器的上限總和（不含三者；混沌魔盒以其等級計），不依賴 beastReaperBonus，避免遞迴
+  let otherMax = 0;
+  for(const r of RELICS){
+    if(RELIC_BONUS_KEYS.includes(r.key)) continue;
+    otherMax += r.chaos ? chaosLv() : r.max;
+  }
+  const total = relicTotalLevel();
   let k = 0;
-  while(b >= 150 + 10*k && r >= 100 + 10*k) k++;
+  while(k < 1000){
+    const cap = 10*k;
+    let ok = true, sumMax = otherMax;
+    for(const key of RELIC_BONUS_KEYS){
+      const m = RELIC_BONUS_BASE[key] + cap;
+      sumMax += m;
+      if(relicLv(key) < m) ok = false;
+    }
+    if(!ok || !(total > sumMax * RELIC_BONUS_RATIO)) break;
+    k++;
+  }
   return 10 * k;
 }
 function relicDoomMul(){ return 1 + fin(state.up && state.up.critdmg, 0) * relicLv('doom') * 0.001; } // 厄運之刻：暴擊傷害 ×(1＋暴擊傷害等級×神器等級×0.1%)
