@@ -969,22 +969,22 @@ const RELICS = [
     desc:'技能效果每層皆額外增加1.5%',
     eff:lv=>`技能效果皆 ×${fmtX(Math.pow(1.015, lv))}` },
   { key:'fire',    icon:'🌋', name:'火神咆哮',       max:100,
-    desc:'火球術額外增加傷害：神器等級 × 1%；並增加EX的範圍',
+    desc:'火球術額外增加傷害：神器等級 × 1%；並增加強化版的範圍',
     eff:lv=>`火球傷害 +${lv}%　擴散直徑 +${fmtPct(lv*0.5,1)}（121 關起 +${lv*2}）` },
   { key:'frost',   icon:'❄️', name:'冰霜新星',       max:100,
     desc:'冰椎術額外增加傷害：神器等級 × 1%；並增加範圍',
     eff:lv=>`冰椎傷害 +${lv}%　冰刃寬度 +${lv}（121 關起 +${frostExtraTracksFor(lv)} 道軌道）` },
   { key:'spear',   icon:'🔱', name:'閃雷之槍',       max:100,
-    desc:'閃電術額外增加傷害：神器等級 × 1%；EX額外落雷',
+    desc:'閃電術額外增加傷害：神器等級 × 1%；強化版額外落雷',
     eff:lv=>`閃電傷害 +${lv}%　小落雷傷害 ＝ 大落雷 ×${lv}%` },
   { key:'cyclone', icon:'🌀', name:'颶風之核',       max:100,
     desc:'旋風術額外增加傷害：神器等級 × 1%；並增加範圍',
     eff:lv=>`旋風傷害 +${lv}%　旋風半徑 +${lv*3}（旋風術 ${whirlwindRadius()}／EX ${whirlwindExRadius()}）` },
   { key:'earth',   icon:'⛰️', name:'大地之脈',       max:100,
-    desc:'土牆術額外增加生命及生命回復：神器等級 × 1%；EX擊殺敵人時回復生命',
+    desc:'土牆術額外增加生命及生命回復：神器等級 × 1%；強化版擊殺敵人時回復生命',
     eff:lv=>`土牆生命與回復 +${lv}%　EX 擊殺回復最大生命 ${fmtPct(lv*0.1,1)}%` },
   { key:'dawn',    icon:'🌅', name:'晨曦聖光',       max:100,
-    desc:'光束砲額外增加傷害：神器等級 × 1%；並增加EX持續時間',
+    desc:'光束砲額外增加傷害：神器等級 × 1%；並增加強化版持續時間',
     eff:lv=>`光束傷害 +${lv}%　EX 持續時間 +${(lv*0.01).toFixed(2)} 秒　掃動角度 +${lv}°` },
   { key:'wisdom',  icon:'🦉', name:'智慧之神的祝福', max:100,
     desc:'最大生命及攻擊力皆額外增加<累計答對>×神器等級×0.7%',
@@ -1000,7 +1000,7 @@ const RELICS = [
     desc:lv=>`獲得最大生命每<累計答對>皆額外增加${fmtPct(lv*0.02,2)}%`,
     eff:lv=>`最大生命 ×${fmtX(relicShieldMul())}（累計答對 ${fmtNum(fin(state.qs.correct,0))}）` },
   { key:'leap',    icon:'🌀', name:'深淵躍遷儀',
-    // 解鎖：無盡深淵歷史最高波數達 100 波；上限＝floor(歷史最高×96%) − floor(歷史最高×75%)；未解鎖時上限為 0（不會被抽到）
+    // 解鎖：無盡深淵歷史最高波數達 100 波；上限＝floor(歷史最高×97%) − floor(歷史最高×75%)；未解鎖時上限為 0（不會被抽到）
     get max(){ const b = Math.max(0, fin(state.abyss && state.abyss.bestWave, 0)); return b >= 100 ? Math.max(0, Math.floor(b * ABYSS_START_RATIO_MAX) - Math.floor(b * ABYSS_START_RATIO)) : 0; },
     desc:'增加無盡深淵模式起始波數，神器等級×1',
     eff:lv=>`起始波數+${lv}` },
@@ -2840,7 +2840,7 @@ const ABYSS_SPD_CAP = 200;           // 速度上限：原始速度＋加成−�
 const ABYSS_QUIZ_EVERY = 10;         // 每 10 波答題
 const ABYSS_BUFF = 1.03;             // 答對強化（攻擊、生命各自累乘）
 const ABYSS_START_RATIO = 0.75;      // 起始波最高可選歷史最高波的 75%（基礎）
-const ABYSS_START_RATIO_MAX = 0.96;  // 深淵躍遷儀滿級時，起始波上限可達歷史最高波的 96%
+const ABYSS_START_RATIO_MAX = 0.97;  // 深淵躍遷儀滿級時，起始波上限可達歷史最高波的 97%
 const ABYSS_SETTLE_MIN_WAVES = 20;   // 主動結算：本次至少要完成 20 波（或已達歷史最高波數）
 function waveQuotaForBase(w){ return Math.round(10 + (w-1) * 10 / (WAVES_PER_LEVEL-1)); }
 function abyssQuotaAt(w){ return ABYSS_QUOTA + Math.floor((Math.max(1, w) - 1) / 50); } // 每過 50 波 +1 隻
@@ -3060,6 +3060,8 @@ function endAbyss(settled){
   const prevBest = run.prevBest;
   const waveGems = Math.max(0, wave - run.wavesPaid), quizGems = Math.max(0, Math.round(fin(run.abyssGems, 0)));
   const gemGain = waveGems + quizGems;
+  // 結算畫面顯示整場總獎勵（含已提領）：已提領 ＝ 已提領波數 ＋ 已提領答題鑽石
+  const quizTotal = quizGems + Math.max(0, run.withdrawn - run.wavesPaid);
   state.gem = Math.max(0, fin(state.gem, 0) + gemGain);
   state.abyss.bestWave = Math.max(prevBest, wave);
   state.best.kills = Math.max(state.best.kills, run.kills);
@@ -3073,10 +3075,10 @@ function endAbyss(settled){
     `<br>下次最高可從第 ${abyssMaxStart()} 波開始。`;
   const loot = document.getElementById('ovLoot');
   loot.className = 'on';
-  loot.innerHTML = `<div><span>💎 波數（${wave} 波，已提領 ${run.wavesPaid} 波）</span><span>+${fmtNum(waveGems)}</span></div>` +
-    `<div><span>💎 答題累積</span><span>+${fmtNum(quizGems)}</span></div>` +
-    (run.withdrawn ? `<div><span>💎 本次已提領</span><span>${fmtNum(run.withdrawn)}</span></div>` : '') +
-    `<div><span>💎 本次結算合計</span><span>+${fmtNum(gemGain)}</span></div>`;
+  loot.innerHTML = `<div><span>💎 波數（${wave} 波，已提領 ${run.wavesPaid} 波）</span><span>+${Math.round(wave)}</span></div>` +
+    `<div><span>💎 答題累積</span><span>+${Math.round(quizTotal)}</span></div>` +
+    (run.withdrawn ? `<div><span>💎 本次已提領</span><span>-${Math.round(run.withdrawn)}</span></div>` : '') +
+    `<div><span>💎 本次結算合計</span><span>=${Math.round(gemGain)}</span></div>`;
   const ovBtn = document.getElementById('ovBtn'), ovBtn2 = document.getElementById('ovBtn2'), ovBtn3 = document.getElementById('ovBtn3');
   ovBtn.textContent = '再次挑戰深淵';
   ovBtn.onclick = ()=>{ openAbyssConfirm(); };
