@@ -1004,6 +1004,11 @@ const RELICS = [
     get max(){ const b = Math.max(0, fin(state.abyss && state.abyss.bestWave, 0)); return b >= 100 ? Math.max(0, Math.floor(b * ABYSS_START_RATIO_MAX) - Math.floor(b * ABYSS_START_RATIO)) : 0; },
     desc:'增加無盡深淵模式起始波數，神器等級×1',
     eff:lv=>`起始波數+${lv}` },
+  { key:'fold',    icon:'🕳️', name:'空間摺疊',
+    // 解鎖：深淵躍遷儀達到 10 級；未解鎖時上限為 0（不會被抽到）
+    get max(){ return relicLv('leap') >= 10 ? 30 : 0; },
+    desc:'增加無盡深淵模式跳關率，神器等級×1%',
+    eff:lv=>`深淵跳關率+${lv}%` },
   { key:'chaos',   icon:'🎁', name:'混沌魔盒',       max:Infinity, chaos:true,
     desc:'最大生命及攻擊力每神器等級皆額外增加1.8%',
     eff:lv=>`最大生命及攻擊力 ×${fmtX(Decimal.pow(1.018,lv))}` },
@@ -1034,7 +1039,9 @@ function beastReaperBonus(){
     if(!ok || !(total > sumMax * RELIC_BONUS_RATIO)) break;
     k++;
   }
-  return 10 * k;
+  // 已升到基礎上限以上的等級代表加成早已取得：新增神器或提高上限時不收回（避免讀檔時等級被削掉）
+  const earned = Math.max(...RELIC_BONUS_KEYS.map(key=>Math.ceil(Math.max(0, relicLv(key) - RELIC_BONUS_BASE[key]) / 10) * 10));
+  return Math.max(10 * k, earned);
 }
 function relicDoomMul(){ return 1 + fin(state.up && state.up.critdmg, 0) * relicLv('doom') * 0.001; } // 厄運之刻：暴擊傷害 ×(1＋暴擊傷害等級×神器等級×0.1%)
 // 虛空穿刺：敵人減傷等級 ＝ (關卡數 - 100) - 神器等級，最低 0
@@ -2809,7 +2816,7 @@ const BOSSES = ['👺','🐲','💀','👿'];
 
 const run = {
   active:false, over:false,
-  mode:'main', paused:false, abyssBuff:DONE, startWave:1, quizzesDone:0, abyssGems:0, wavesPaid:0, withdrawn:0, settleQueued:false, prevBest:0,   // mode：'main' 主線／'abyss' 無盡深淵
+  mode:'main', paused:false, abyssBuff:DONE, startWave:1, quizzesDone:0, abyssGems:0, wavesPaid:0, withdrawn:0, settleQueued:false, quizQueue:[], prevBest:0,   // mode：'main' 主線／'abyss' 無盡深淵
   level:1,
   t:0, wave:1, spawned:0, waveQuota:0, spawnTimer:0,
   hp:new Decimal(100), maxHp:new Decimal(100), shield:new Decimal(0), maxShield:new Decimal(0), wallStack:0,
@@ -3011,7 +3018,7 @@ function mixHex(hex, k){ // 把顏色往白色混 k（0～1），用來做受擊
 function startRun(level, abyssStartWave){
   const isAbyss = abyssStartWave != null;
   run.mode = isAbyss ? 'abyss' : 'main';
-  run.paused = false; run.quizzesDone = 0; run.abyssGems = 0; run.wavesPaid = 0; run.withdrawn = 0; run.settleQueued = false;
+  run.paused = false; run.quizzesDone = 0; run.abyssGems = 0; run.wavesPaid = 0; run.withdrawn = 0; run.settleQueued = false; run.quizQueue = [];
   run.prevBest = state.abyss ? state.abyss.bestWave : 0;
   document.getElementById('abyssQuiz').classList.remove('on');
   if(isAbyss){
@@ -3222,12 +3229,20 @@ function abyssPickQuestion(){
   }catch(e){}
   return { subj, q };
 }
-function openAbyssQuiz(){
+// 依序開啟待答的深淵題目；有開出題目（戰鬥暫停）回傳 true
+function openNextAbyssQuiz(){
+  while(run.quizQueue.length){
+    openAbyssQuiz(run.quizQueue.shift());
+    if(run.paused) return true;
+  }
+  return false;
+}
+function openAbyssQuiz(quizWave){
   const pick = abyssPickQuestion();
   if(!pick.q || !pick.q.q || !Array.isArray(pick.q.opts)){ return; } // 題目出不來時不卡住戰鬥
   run.paused = true; dragging = false;
   aqState = { q:pick.q, subj:pick.subj, answered:false };
-  document.getElementById('aqWave').textContent = run.wave - 1;
+  document.getElementById('aqWave').textContent = quizWave;
   document.getElementById('aqSubject').textContent = SUBJ_NAME[pick.subj] || pick.subj;
   document.getElementById('aqText').textContent = pick.q.q;
   const img = document.getElementById('aqImg');
@@ -3309,6 +3324,7 @@ document.getElementById('aqNext').onclick = ()=>{
   aqState = null;
   run.quizzesDone++;
   run.paused = false;
+  openNextAbyssQuiz();   // 跳關一次跨過多個答題關時，接著出下一題
   syncBattleHud();
 };
 
@@ -3487,9 +3503,10 @@ function drawEnemyLobs(){
 }
 
 /* 生怪 */
-function spawnEnemy(){
-  const w = run.wave;
-  const isBoss = (w % 5 === 0) && run.spawned === run.waveQuota-1;
+function spawnEnemy(skippedBossWave){   // skippedBossWave：空間摺疊跳過的王關波數，直接生出該波的王（不占本波數量）
+  const forced = skippedBossWave != null;
+  const w = forced ? skippedBossWave : run.wave;
+  const isBoss = forced || ((w % 5 === 0) && run.spawned === run.waveQuota-1);
   // 守護者（第 51 關起）、鋼鐵敵人（第 76 關起）加入怪物池（Boss 不會是這兩種）；各自依 rate 出場率抽選
   let monsterPool = MONSTERS;
   if(!isBoss){
@@ -3541,7 +3558,7 @@ function spawnEnemy(){
     hit: 0,
     slowStacks: [],  // 冰椎術減速層數：陣列每個元素是該層還剩多少秒
   });
-  run.spawned++;
+  if(!forced) run.spawned++;
 }
 
 /* ── 火球術 EX：拋物線大火球 ──
@@ -4405,6 +4422,14 @@ function stepEnemyFar(e, dt, slowMul, s, dmgTakenMul){
   return false;
 }
 
+// 空間摺疊：每完成一波，以「神器等級 ×1%」判定跳過 1 波，成功就再判定下一次（30%：跳 1 波以上 30%、2 波以上 9%…）
+function foldSkipRoll(){
+  const p = relicLv('fold') / 100;
+  let k = 0;
+  while(k < 100 && Math.random() < p) k++;
+  return k;
+}
+
 function step(dt){
   run.t += dt;
 
@@ -4415,12 +4440,20 @@ function step(dt){
     : Math.min(WAVES_PER_LEVEL, 1 + Math.floor(run.t / waveSec));
   if(wantWave > run.wave){
     if(abyssActive() && run.settleQueued){ endAbyss(true); return; } // 已預約結算：本波結束就直接結算
-    run.wave++;                       // 一次只推進 1 波，確保每 10 波都會觸發答題
+    const doneWave = run.wave;        // 剛完成的波數
+    const skip = abyssActive() ? foldSkipRoll() : 0; // 空間摺疊：跳過的波數
+    run.t += skip * waveSec;          // 時間軸同步前進，落點波數維持正常長度
+    run.wave += 1 + skip;
     if(abyssActive()) abyssLiveBest();  // 即時更新最高波數（成就不必等結算）
     run.spawned = 0;
     run.waveQuota = waveQuotaFor(run.wave);
-    // 無盡深淵：每打完 10 波（進入 11、21、31…波前）強制暫停答題
-    if(abyssActive() && (run.wave - 1) % ABYSS_QUIZ_EVERY === 0){ openAbyssQuiz(); return; }
+    if(abyssActive()){
+      for(let w=doneWave+1; w<=doneWave+skip; w++) if(w % 5 === 0) spawnEnemy(w); // 跳過王關：王直接出現
+      if(skip > 0) toast(`🕳️ 空間摺疊：跳過 ${skip} 波，直達第 ${run.wave} 波`);
+      // 無盡深淵：每打完（或跳過）第 10、20、30…波強制暫停答題；一次跨過多個答題關就依序出題
+      for(let w=doneWave; w<run.wave; w++) if(w % ABYSS_QUIZ_EVERY === 0) run.quizQueue.push(w);
+      if(openNextAbyssQuiz()) return;
+    }
   }
 
   // 生怪
