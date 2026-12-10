@@ -915,6 +915,12 @@ const RELICS = [
   { key:'horn',    icon:'📯', name:'勝利號角',       max:80,
     desc:lv=>`答題連勝中斷時不會歸零，剩餘連勝為：${fmtNum(streakAfterBreak())}`,
     eff:lv=>`連勝中斷時保留 ${lv}%（無條件進位）` },
+  { key:'banner',  icon:'🚩', name:'萬魂幡',
+    // 解鎖：無盡深淵歷史最高波數達 100 波；上限 35；未解鎖時上限為 0（不會被抽到）
+    // 效果：層數＝floor(累計擊殺/1000)；最大生命 ×(1+神器等級×0.001)^層數
+    get max(){ return Math.max(0, fin(state.abyss && state.abyss.bestWave, 0)) >= 100 ? 35 : 0; },
+    desc:lv=>`最大生命每擊殺一千敵人皆額外增加${fmtPct(lv*0.1,1)}%`,
+    eff:lv=>`最大生命 ×${fmtX(relicBannerMulFor(lv))}（累計擊殺 ${fmtNum(relicBannerKills())}，${fmtNum(relicBannerStacks())} 層）` },
   { key:'aurora',  icon:'🌌', name:'極光法陣守護',   max:200,
     desc:'生命值額外增加：〈生命值等級〉× 神器等級 × 0.5%',
     eff:lv=>`最大生命 ×${fmtX(1+fin(state.up.hp,0)*lv*0.005)}（生命值 Lv.${fin(state.up.hp,0)}）` },
@@ -1072,9 +1078,12 @@ function critCap(){ return CRIT_CAP + relicLv('blood'); }
 function equipTotalLevel(){ return activeSlots().reduce((t,s)=>t+getRefine(s), 0); } // 裝備總等級＝各部位精煉等級總和
 function relicAbyssMulFor(lv){ return Decimal.pow(1 + lv * 0.0005, maxClearedLevel()); } // 深淵意志：最大生命 (1+0.0005×等級)^通關層數
 function relicAbyssMul(){ return relicAbyssMulFor(relicLv('abyss')); }
-function relicHpMul(){ return relicAbyssMul().mul(chaosMul()).mul((1 + fin(state.up.hp,0) * relicLv('aurora') * 0.005) * (1 + equipTotalLevel() * relicLv('dragon') * 0.01) * relicWisdomMul()).mul(relicShieldMul()); } // 極光法陣守護 × 龍骨重鎧 × 智慧之神的祝福／護盾：連乘
+function relicHpMul(){ return relicAbyssMul().mul(chaosMul()).mul((1 + fin(state.up.hp,0) * relicLv('aurora') * 0.005) * (1 + equipTotalLevel() * relicLv('dragon') * 0.01) * relicWisdomMul()).mul(relicShieldMul()).mul(relicBannerMulFor(relicLv('banner'))); } // 極光法陣守護 × 龍骨重鎧 × 智慧之神的祝福／護盾：連乘
 function relicWisdomMul(){ return 1 + Math.max(0, fin(state.qs && state.qs.correct, 0)) * relicLv('wisdom') * 0.007; } // 智慧之神的祝福：累計答對 × 神器等級 × 0.7%（同時強化生命及攻擊）
 function relicSwordMul(){ return Decimal.pow(1 + 0.0002 * relicLv('sword'), Math.max(0, fin(state.qs && state.qs.correct, 0))); }   // 智慧之神的長劍：攻擊力 (1+0.0002×等級)^累計答對
+function relicBannerKills(){ return Math.max(0, Math.round(fin(state.totalKills, 0))); }
+function relicBannerStacks(){ return Math.floor(relicBannerKills() / 1000); } // 萬魂幡：層數＝累計擊殺/1000 無條件捨去
+function relicBannerMulFor(lv){ return Decimal.pow(1 + lv * 0.001, relicBannerStacks()); } // 萬魂幡：最大生命 (1+0.001×等級)^層數
 function relicShieldMul(){ return Decimal.pow(1 + 0.0002 * relicLv('shield'), Math.max(0, fin(state.qs && state.qs.correct, 0))); } // 智慧之神的護盾：最大生命 (1+0.0002×等級)^累計答對
 function relicAtkMul(){ return chaosMul().mul((1 + skillTotalLevel() * relicLv('soul') * 0.001) * (1 + relicTotalLevel() * relicLv('sun') * 0.001) * (1 + forgeTotalLevel() * relicLv('forge') * 0.001) * relicWisdomMul()).mul(relicSwordMul()); } // 靈魂迴響 × 烈陽之心 × 淬刃熔爐：連乘
 function relicGreedMul(){ return Decimal.pow(1 + relicLv('greed') * 0.001, relicLv('midas') + relicLv('bowl')); } // 貪婪者之戒：金幣與強化石皆連乘
