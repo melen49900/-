@@ -37,8 +37,8 @@
     achGem: area => 60 + 40 * area,
 
     cave: {
-      baseRegen: 5, regenPerLv: 1, statPerLv: 0.1,
-      cost: n => ({ stone: 20 * n, rune: 15 * n, wood: 10 * n, steel: 5 * n, gem: 200 + 10 * n }), // n＝要升到的等級
+      baseRegen: 5, regenPerLv: 5, statPerLv: 0.1,
+      cost: n => ({ stone: 50 + 20 * n, rune: 15 * n, wood: 20 * n, steel: 10 * n, gem: 200 + 10 * n }), // n＝要升到的等級
     },
     worker: { max: 10, cost: n => 100 * n, cycle: 10, wood: 2, steel: 1 },
 
