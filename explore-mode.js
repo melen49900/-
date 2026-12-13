@@ -51,8 +51,9 @@
     bossName: area => STAGES[area - 1][2],
     defaultHeroName: '主角',
 
-    hero: { hp: 100, atk: 10, def: 5, spd: 10 },
-    perPoint: { hp: 10, atk: 1, def: 1, spd: 1 },
+    hero: { hp: 100, atk: 10, crit: 0, cdmg: 100, def: 5, spd: 10 }, // crit、cdmg 單位是 %
+    perPoint: { hp: 10, atk: 1, crit: 0.3, cdmg: 1, def: 1, spd: 1 },
+    critCap: 80,
     spdCap: 100,
     pointsPerLevel: 5,
     expToNext: level => 50 * level,
@@ -69,25 +70,28 @@
 
     drop: {
       stone: 1, runeChance: 0.1, gemChance: 0.1,
+      foodChance: 0.5, food: [1, 3], // 只有小怪掉糧食
       bossStone: 20, bossGem: 50, bossRune: area => 10 + 10 * area,
     },
     achGem: area => 60 + 40 * area,
 
     cave: {
       baseRegen: 5, regenPerLv: 5, statPerLv: 0.1,
-      cost: n => ({ stone: 50 + 20 * n, rune: 14 * n, wood: 20 * n, steel: 10 * n, gem: 200 + 10 * n }), // n＝要升到的等級
+      regenHpPerLv: 0.001, // 每級每秒再回復生命上限的 0.1%
+      cost: n => ({ stone: 50 + 20 * n, rune: 14 * n, wood: 20 * n, steel: 10 * n, gem: 200 + 20 * n }), // n＝要升到的等級
     },
-    worker: { max: 10, cost: n => 100 * n, cycle: 10, wood: 2, steel: 1, rune: 1, runeWood: 1 }, // 每人每輪產量；runeWood＝做 1 次符文消耗的靈材
+    worker: { max: 12, cost: n => 100 * n, cycle: 10, food: 10, wood: 2, steel: 1, rune: 1, runeWood: 1, eat: 1 }, // 每人每輪產量；runeWood＝做 1 次符文消耗的靈材；eat＝每人每輪吃的糧食
 
     moveTime: 0.4, winTime: 0.6,
     bgm: { fight: ['BGM-explore.mp3', 'BGM-battle.mp3'], boss: ['BGM-boss.mp3', 'BGM-demon.mp3'], cave: ['BGM-cave.mp3', 'BGM-explore.mp3', 'BGM-battle.mp3'] },
   };
-  const RES_NAME = { stone: '靈石', rune: '符文', wood: '靈材', steel: '鋼鐵', gem: '鑽石' };
-  const STAT_NAME = { hp: '生命', atk: '攻擊', def: '防禦', spd: '速度' };
+  const RES_NAME = { food: '糧食', stone: '靈石', rune: '符文', wood: '靈材', steel: '鋼鐵', gem: '鑽石' };
+  const STAT_NAME = { hp: '生命', atk: '攻擊', crit: '爆擊率', cdmg: '爆擊傷害', def: '防禦', spd: '速度' };
   const STATS = Object.keys(STAT_NAME);
-  const JOBS = ['wood', 'steel', 'rune']; // 採集工作（畫面順序）
+  const JOBS = ['food', 'wood', 'steel', 'rune']; // 採集工作（畫面順序）
   const svg = body => `<svg class="ex-ico" viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
   const JOB_ICON = {
+    food: svg('<path d="M12 22V9" stroke="#a3a13a" stroke-width="1.8"/><g fill="#f5c542" stroke="#a87f14" stroke-width=".8"><ellipse cx="12" cy="5" rx="2.2" ry="3.5"/><ellipse cx="8" cy="10" rx="2.2" ry="3.5" transform="rotate(-35 8 10)"/><ellipse cx="16" cy="10" rx="2.2" ry="3.5" transform="rotate(35 16 10)"/><ellipse cx="8" cy="16" rx="2.2" ry="3.5" transform="rotate(-35 8 16)"/><ellipse cx="16" cy="16" rx="2.2" ry="3.5" transform="rotate(35 16 16)"/></g>'),
     wood: svg('<path d="M7 6h11a4 6 0 0 1 0 12H7z" fill="#8b5a2b"/><path d="M10 10h8M9 14h7" stroke="#5c3a1a" stroke-width="1.3" fill="none"/><ellipse cx="7" cy="12" rx="4.5" ry="6" fill="#e0b277" stroke="#8b5a2b" stroke-width="1.5"/><ellipse cx="7" cy="12" rx="2" ry="3" fill="none" stroke="#8b5a2b"/>'),
     steel: svg('<path d="M7 7h10l2 5H5z" fill="#f1f5f9"/><path d="M5 12h14l3 7H2z" fill="#aab4c0"/><path d="M8 8.5h5" stroke="#fff" stroke-width="1.3"/>'),
     rune: svg('<path d="M12 2l8 5v10l-8 5-8-5V7z" fill="#7c3aed" stroke="#c4b5fd" stroke-width="1.5"/><path d="M10 7v10M10 8l5 3-5 3" stroke="#fff" stroke-width="1.6" fill="none"/>'),
@@ -101,9 +105,9 @@
     let e = state.explore;
     if (e && checked.has(e)) return e;
     e = state.explore = Object.assign({ level: 1, exp: 0, auto: false, name: CFG.defaultHeroName, area: 1, unlocked: 1, cave: 0, gather: 0, retreat: null }, e);
-    e.alloc = Object.assign({ hp: 0, atk: 0, def: 0, spd: 0 }, e.alloc);
-    e.res = Object.assign({ stone: 0, rune: 0, wood: 0, steel: 0 }, e.res);
-    e.workers = Object.assign({ wood: 0, steel: 0, rune: 0, idle: 0 }, e.workers);
+    e.alloc = Object.assign({ hp: 0, atk: 0, crit: 0, cdmg: 0, def: 0, spd: 0 }, e.alloc);
+    e.res = Object.assign({ food: 0, stone: 0, rune: 0, wood: 0, steel: 0 }, e.res);
+    e.workers = Object.assign({ food: 0, wood: 0, steel: 0, rune: 0, idle: 0 }, e.workers);
     e.areas = Array.isArray(e.areas) ? e.areas : [];
     for (let i = 0; i < CFG.areaCount; i++) e.areas[i] = Object.assign({ p: 0, boss: false }, e.areas[i]); // p：探索度（0～1000＝0%～100%）
     e.level = Math.max(1, Math.round(num(e.level, 1)));
@@ -123,19 +127,29 @@
   const spentPoints = () => STATS.reduce((t, k) => t + data().alloc[k], 0);
   const freePoints = () => totalPoints() - spentPoints();
   const spdMaxPoints = () => Math.ceil((CFG.spdCap - CFG.hero.spd) / CFG.perPoint.spd);
+  const critMaxPoints = () => Math.ceil((CFG.critCap - CFG.hero.crit) / CFG.perPoint.crit);
+  // 某能力最多能投幾點；爆擊率 0 時爆擊傷害不能再加
+  function maxPoints(k) {
+    if (k === 'spd') return spdMaxPoints();
+    if (k === 'crit') return critMaxPoints();
+    if (k === 'cdmg' && !data().alloc.crit) return data().alloc.cdmg;
+    return Infinity;
+  }
   function heroStats() {
     const e = data(), m = 1 + CFG.cave.statPerLv * e.cave;
     const raw = k => CFG.hero[k] + CFG.perPoint[k] * e.alloc[k];
     return {
       hp: Math.round(raw('hp') * m), atk: Math.round(raw('atk') * m), def: Math.round(raw('def') * m),
       spd: Math.min(CFG.spdCap, raw('spd')),
+      crit: Math.min(CFG.critCap, Math.round(raw('crit') * 10) / 10), // 不受洞府加成
+      cdmg: raw('cdmg'),
     };
   }
-  const regen = () => CFG.cave.baseRegen + CFG.cave.regenPerLv * data().cave;
+  const regen = () => CFG.cave.baseRegen + CFG.cave.regenPerLv * data().cave + heroStats().hp * data().cave * CFG.cave.regenHpPerLv;
   function addPoint(k, n) {
     const e = data();
     n = Math.min(n, freePoints());
-    if (k === 'spd') n = Math.min(n, spdMaxPoints() - e.alloc.spd);
+    n = Math.min(n, maxPoints(k) - e.alloc[k]);
     if (n <= 0) return false;
     e.alloc[k] += n;
     return true;
@@ -145,7 +159,7 @@
     const e = data();
     let changed = false;
     while (freePoints() > 0) {
-      const k = STATS.filter(s => s !== 'spd' || e.alloc.spd < spdMaxPoints()).sort((a, b) => e.alloc[a] - e.alloc[b])[0];
+      const k = STATS.filter(s => e.alloc[s] < maxPoints(s)).sort((a, b) => e.alloc[a] - e.alloc[b])[0];
       if (!addPoint(k, 1)) break;
       changed = true;
     }
@@ -226,7 +240,10 @@
       const rune = Math.random() < CFG.drop.runeChance ? 1 : 0;
       e.res.rune += rune;
       if (Math.random() < CFG.drop.gemChance) gem = 1;
-      log(`擊倒 ${f.name}　經驗+${f.exp}　靈石+${CFG.drop.stone}${rune ? '　符文+1' : ''}${gem ? '　💎+1' : ''}`);
+      const [fLo, fHi] = CFG.drop.food;
+      const food = Math.random() < CFG.drop.foodChance ? fLo + Math.floor(Math.random() * (fHi - fLo + 1)) : 0;
+      e.res.food += food;
+      log(`擊倒 ${f.name}　經驗+${f.exp}${food ? `　糧食+${food}` : ''}　靈石+${CFG.drop.stone}${rune ? '　符文+1' : ''}${gem ? '　💎+1' : ''}`);
     }
     e.exp += f.exp;
     let up = 0;
@@ -280,10 +297,11 @@
       if (rt.heroCd <= 1e-9) { // 同時出手時主角先打
         if (!rt.foes[rt.target] || rt.foes[rt.target].hp <= 0) rt.target = rt.foes.findIndex(f => f.hp > 0);
         const f = rt.foes[rt.target];
-        const d = damage(hs.atk, f.def);
+        const crit = Math.random() * 100 < hs.crit; // 爆擊：攻擊×爆傷－防禦
+        const d = damage(crit ? Math.round(hs.atk * hs.cdmg / 100) : hs.atk, f.def);
         f.hp = Math.max(0, f.hp - d);
         rt.heroCd += CFG.attackInterval(hs.spd);
-        fx('hero', rt.target, d);
+        fx('hero', rt.target, d, crit);
         if (f.hp <= 0) {
           onKill(f);
           if (!rt.foes.some(x => x.hp > 0)) { setPhase('win', CFG.winTime); return; }
@@ -303,20 +321,34 @@
 
   function gather(dt) {
     const e = data(), w = e.workers;
-    if (!JOBS.some(k => w[k])) { e.gather = 0; return; }
+    if (!workerTotal(w)) { e.gather = 0; return; } // 閒置員工也要吃糧
     e.gather += dt;
     let got = false;
     while (e.gather >= CFG.worker.cycle) {
       e.gather -= CFG.worker.cycle;
+      e.res.food += w.food * CFG.worker.food;
       e.res.wood += w.wood * CFG.worker.wood;
       e.res.steel += w.steel * CFG.worker.steel;
       // 符文：靈材先入庫再消耗；不夠時只做得起的人數
       const made = Math.min(w.rune, Math.floor(e.res.wood / CFG.worker.runeWood));
       e.res.wood -= made * CFG.worker.runeWood;
       e.res.rune += made * CFG.worker.rune;
+      eat();
       got = true;
     }
     if (got) save();
+  }
+
+  // 每輪先生產再吃糧；不夠吃就全部改為閒置
+  function eat() {
+    const e = data(), w = e.workers, need = workerTotal(w) * CFG.worker.eat;
+    if (e.res.food >= need) { e.res.food -= need; return; }
+    e.res.food = 0;
+    if (!JOBS.some(k => w[k])) return; // 已經全部閒置，不重複提醒
+    JOBS.forEach(k => { w.idle += w[k]; w[k] = 0; });
+    e.hungry = true;
+    log('糧食不足！員工全部改為閒置');
+    toast('🌾 糧食不足！員工全部改為閒置');
   }
 
   function tick(dt) {
@@ -391,13 +423,14 @@
   .ex-hit .ex-inner{animation:exShake .3s}
   .ex-slash{position:absolute;left:50%;top:50%;width:6px;height:130%;border-radius:6px;background:#ff1f1f;box-shadow:0 0 8px #ff6b6b;pointer-events:none;animation:exSlash .35s forwards}
   .ex-dmg{position:absolute;left:50%;top:0;font-weight:900;font-size:18px;color:#ffe066;text-shadow:0 1px 3px #000;pointer-events:none;animation:exDmg .7s forwards}
+  .ex-dmg.ex-crit{font-size:22px;color:#ff7a3d;white-space:nowrap}
   @keyframes exLungeR{50%{transform:translateX(16px)}}
   @keyframes exLungeL{50%{transform:translateX(-16px)}}
   @keyframes exShake{25%{transform:translateX(-5px)}50%{transform:translateX(5px)}75%{transform:translateX(-3px)}}
   @keyframes exSlash{0%{transform:translate(-50%,-50%) rotate(35deg) scaleY(0)}45%{transform:translate(-50%,-50%) rotate(35deg) scaleY(1)}100%{transform:translate(-50%,-50%) rotate(35deg) scaleY(1);opacity:0}}
   @keyframes exDmg{from{transform:translate(-50%,0)}to{transform:translate(-50%,-26px);opacity:0}}
   #exLog{font-size:11px;color:var(--bone-dim);text-align:center;min-height:16px;margin:6px 0}
-  #exRes{display:flex;justify-content:space-between;font-size:12px;font-weight:800;background:rgba(0,0,0,.3);border-radius:9px;padding:6px 10px;margin:8px 0}
+  #exRes{display:flex;justify-content:space-between;flex-wrap:wrap;gap:2px 6px;font-size:12px;font-weight:800;background:rgba(0,0,0,.3);border-radius:9px;padding:6px 10px;margin:8px 0}
   #exTabs{display:flex;gap:6px;margin-bottom:8px}#exTabs button{flex:1}
   #exBody{font-size:12px;line-height:1.7}
   .ex-row{display:flex;align-items:center;gap:6px;padding:5px 0;border-bottom:1px dashed var(--stoneline)}
@@ -556,7 +589,7 @@
     u.querySelector('.ex-hp').textContent = `${Math.ceil(hp)}/${max}`;
   }
   function flash(el, cls) { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }
-  function fx(from, to, dmg) {
+  function fx(from, to, dmg, crit) {
     if (!visible() || document.hidden) return;
     if (builtFight !== rt.fightId) buildArena();
     const a = from === 'hero' ? units.hero : units.foes[from];
@@ -565,7 +598,7 @@
     flash(a, from === 'hero' ? 'ex-lunge-r' : 'ex-lunge-l');
     flash(b, 'ex-hit');
     const inner = b.querySelector('.ex-inner');
-    [['ex-slash', ''], ['ex-dmg', '-' + dmg]].forEach(([cls, text]) => {
+    [['ex-slash', ''], [crit ? 'ex-dmg ex-crit' : 'ex-dmg', (crit ? '爆擊 -' : '-') + dmg]].forEach(([cls, text]) => {
       const n = document.createElement('span');
       n.className = cls; n.textContent = text;
       inner.appendChild(n);
@@ -584,8 +617,12 @@
       const hs = heroStats(), free = freePoints();
       return `<div class="ex-row"><span><b>Lv.${e.level}</b>　經驗 ${e.exp}/${CFG.expToNext(e.level)}　<br>可分配能力值 <b>${free}</b></span>${btn('auto', e.auto ? '自動分配：開' : '自動分配：關', false, e.auto)}${btn('reset', '重置', !spentPoints())}</div>` +
         STATS.map(k => {
-          const full = k === 'spd' && e.alloc.spd >= spdMaxPoints();
-          return `<div class="ex-row"><span>${STAT_NAME[k]} <b>${hs[k]}</b> <span class="ex-note">已投入 ${e.alloc[k]} 點${k === 'spd' ? `・每 ${CFG.attackInterval(hs.spd).toFixed(1)} 秒攻擊` : ''}</span></span>${btn('add:' + k + ':1', '+1', !free || full)}${btn('add:' + k + ':10', '+10', !free || full)}</div>`;
+          const full = e.alloc[k] >= maxPoints(k);
+          const value = k === 'crit' ? hs.crit.toFixed(1) + '%' : k === 'cdmg' ? hs.cdmg + '%' : hs[k];
+          const extra = k === 'spd' ? `・每 ${CFG.attackInterval(hs.spd).toFixed(1)} 秒攻擊`
+            : k === 'crit' ? `・上限 ${CFG.critCap}%`
+            : k === 'cdmg' && !e.alloc.crit ? '・需先投入爆擊率' : '';
+          return `<div class="ex-row"><span>${STAT_NAME[k]} <b>${value}</b> <span class="ex-note">已投入 ${e.alloc[k]} 點${extra}</span></span>${btn('add:' + k + ':1', '+1', !free || full)}${btn('add:' + k + ':10', '+10', !free || full)}</div>`;
         }).join('') +
         `<div class="ex-note">能力值＝每升 1 級 +${CFG.pointsPerLevel}，加上成就點數（目前 ${Math.round(state.ach.points || 0)}）。</div>`;
     }
@@ -593,18 +630,21 @@
       const n = e.cave + 1, cost = CFG.cave.cost(n);
       const have = k => (k === 'gem' ? state.gem : e.res[k]);
       const enough = Object.keys(cost).every(k => have(k) >= cost[k]);
-      return `<div class="ex-row"><span><b>洞府 ${e.cave} 級</b><br>回復 ${regen()} 生命/秒　攻、防、生命 +${Math.round(e.cave * CFG.cave.statPerLv * 100)}%</span>${btn('cave', `升到 ${n} 級`, !enough)}</div>` +
+      return `<div class="ex-row"><span><b>洞府 ${e.cave} 級</b><br>回復 ${+regen().toFixed(1)} 生命/秒　攻、防、生命 +${Math.round(e.cave * CFG.cave.statPerLv * 100)}%</span>${btn('cave', `升到 ${n} 級`, !enough)}</div>` +
         Object.keys(cost).map(k => `<div class="ex-row"><span>${RES_NAME[k]}</span><span class="${have(k) >= cost[k] ? '' : 'ex-lack'}">${Math.floor(have(k))} / ${cost[k]}</span></div>`).join('');
     }
     const w = e.workers, total = workerTotal(w), W = CFG.worker;
     const full = total >= W.max, price = W.cost(total + 1);
     const note = {
+      food: `每 ${W.cycle} 秒 +${w.food * W.food}`,
       wood: `每 ${W.cycle} 秒 +${w.wood * W.wood}`,
       steel: `每 ${W.cycle} 秒 +${w.steel * W.steel}`,
       rune: `每人每 ${W.cycle} 秒：靈材 ${W.runeWood} → 符文 ${W.rune}`,
     };
     const step = (k, d, text, disabled) => `<button type="button" class="ex-mini ex-step" data-act="work:${k}:${d}" aria-label="${RES_NAME[k]}${d > 0 ? '增加' : '減少'} 1 人"${disabled ? ' disabled' : ''}>${text}</button>`;
     return `<div class="ex-row"><span><b>員工 ${total}/${W.max}</b>　閒置 ${w.idle} 人</span>${btn('hire', full ? '已滿員' : `雇用（💎${price}）`, full || state.gem < price)}</div>` +
+      `<div class="ex-note">每名員工每 ${W.cycle} 秒吃 ${W.eat} 糧食（閒置也算）</div>` +
+      (e.hungry ? '<div class="ex-note ex-lack">⚠️ 糧食不足，員工已全部改為閒置</div>' : '') +
       JOBS.map(k => `<div class="ex-row"><span>${JOB_ICON[k]}${RES_NAME[k]}　<span class="ex-note">${note[k]}</span></span>${step(k, -1, '−', !w[k])}<span class="ex-count">${w[k]} 人</span>${step(k, 1, '+', !w.idle)}</div>`).join('') +
       '<div class="ex-gbar"><b id="exGather"></b></div><div class="ex-note" id="exGatherText"></div>';
   }
@@ -633,7 +673,7 @@
     }
     if (act === 'work') { // 在閒置與工作之間調動 1 人
       const w = e.workers, d = Number(n);
-      if (d > 0 ? w.idle > 0 : w[a] > 0) { w[a] += d; w.idle -= d; }
+      if (d > 0 ? w.idle > 0 : w[a] > 0) { w[a] += d; w.idle -= d; e.hungry = false; }
     }
     save();
     render();
@@ -661,7 +701,7 @@
     $('exPctBar').firstElementChild.style.width = pct;
     setText('exPct', `探索度 ${pct}・王${a.boss ? '已打敗' : a.p >= 1000 ? '即將出現' : a.p >= 800 ? '可能出現' : '尚未出現'}`);
     setText('exLog', rt.log);
-    $('exRes').innerHTML = ['stone', 'rune', 'wood', 'steel'].map(k => `<span>${RES_NAME[k]} ${Math.floor(e.res[k])}</span>`).join('');
+    $('exRes').innerHTML = ['food', 'stone', 'rune', 'wood', 'steel'].map(k => `<span>${RES_NAME[k]} ${Math.floor(e.res[k])}</span>`).join('');
 
     if (builtFight !== rt.fightId) buildArena();
     moveClock++;
@@ -680,13 +720,15 @@
     const html = bodyHtml();
     if (html !== bodySig) { bodySig = html; $('exBody').innerHTML = html; }
     if (tab === 'gather') {
-      const w = e.workers, W = CFG.worker, has = JOBS.some(k => w[k]);
+      const w = e.workers, W = CFG.worker, total = workerTotal(w), has = JOBS.some(k => w[k]);
       $('exGather').style.width = (e.gather / W.cycle * 100) + '%';
-      const wood = w.wood * W.wood;
+      const food = w.food * W.food, need = total * W.eat, wood = w.wood * W.wood;
       const made = Math.min(w.rune, Math.floor((e.res.wood + wood) / W.runeWood));
-      const gains = [wood && `靈材 +${wood}`, w.steel && `鋼鐵 +${w.steel * W.steel}`, made && `符文 +${made * W.rune}（消耗靈材 ${made * W.runeWood}）`].filter(Boolean).join('、');
+      const gains = [food && `糧食 +${food}`, wood && `靈材 +${wood}`, w.steel && `鋼鐵 +${w.steel * W.steel}`, made && `符文 +${made * W.rune}（消耗靈材 ${made * W.runeWood}）`].filter(Boolean).join('、');
       const lack = made < w.rune ? '　靈材不足，部分符文無法製作' : '';
-      setText('exGatherText', !has ? (w.idle ? '按 + 分配員工後開始生產' : '雇用員工後開始生產') : !rt.running ? '出發探索後才會生產' : `${Math.ceil(W.cycle - e.gather)} 秒後：${gains || '無產出'}${lack}`);
+      const hungry = e.res.food + food < need ? '　糧食快不夠了，結算時員工會停工' : '';
+      setText('exGatherText', !total ? '雇用員工後開始生產' : !rt.running ? '出發探索後才會生產、消耗糧食'
+        : `${Math.ceil(W.cycle - e.gather)} 秒後：${gains || '無產出'}；需要糧食 ${need}${lack}${has ? hungry : ''}`);
     }
   }
 
