@@ -6,12 +6,49 @@
 (function () {
   'use strict';
 
+  /* ══════════ 關卡表：[地圖名稱, [小怪×3], 首領]，順序就是關卡編號 ══════════ */
+  const PHASES = ['第一階段：凡塵與初入道途', '第二階段：靈脈宗門與秘境試煉', '第三階段：荒古禁地與渡劫飛昇路']; // 每 10 關一個階段
+  const STAGES = [
+    ['青牛村後山', ['採藥野猴', '斑斕毒蛛', '狂躁山豬'], '山君・赤目虎'], // 1
+    ['落霞竹林', ['青竹蛇', '迷霧山魈', '落葉妖童'], '竹林劍客・柳無痕'], // 2
+    ['黑風寨', ['持刀山賊', '放哨獵犬', '淬毒弓手'], '黑風寨主・獨眼龍'], // 3
+    ['亂葬崗', ['遊蕩孤魂', '腐屍行者', '食腐烏鴉'], '百鬼夜行・白骨精怪'], // 4
+    ['碧水寒潭', ['鐵甲河蟹', '噬血水蛭', '幻形水鬼'], '潭底蛟龍・墨鱗'], // 5
+    ['百草藥谷', ['噬靈蟲', '荊棘藤妖', '迷幻花靈'], '藥王谷叛徒・毒手藥師'], // 6
+    ['荒廢古剎', ['破敗木偶', '邪化武僧', '誦經怨靈'], '魔化羅漢・金剛怒目'], // 7
+    ['赤鐵礦洞', ['嗜血蝙蝠', '岩甲穿山甲', '爆裂火蜥'], '地底炎魔・熔岩巨獸'], // 8
+    ['斷魂崖', ['疾風獵鷹', '懸崖石怪', '墮落劍修'], '崖底劍魂・無名氏'], // 9
+    ['雲霧外門試煉場', ['機關木人', '試煉靈傀', '護陣石獅'], '外門執事・鐵面判官'], // 10
+    ['紫竹靈園', ['靈氣仙鶴', '護園道童', '噬靈竹鼠'], '靈園守衛・青鸞妖將'], // 11
+    ['千機傀儡坊', ['自爆機關鳥', '銅甲力士', '連弩木偶'], '千機老人・玄鐵神傀'], // 12
+    ['烈焰焚天谷', ['火焰精靈', '炙熱炎狼', '熔火鴉王'], '三足金烏殘魂・炎陽'], // 13
+    ['極北玄冰窟', ['冰晶雪怪', '寒霜冰蠶', '冰魄幽魂'], '萬年冰魄・雪女妖后'], // 14
+    ['萬毒沼澤', ['五彩毒蟾', '瘴氣腐尸', '嗜血蚊群'], '五毒教主・萬蠱之王'], // 15
+    ['古劍塚', ['殘破飛劍', '劍意幽靈', '護塚石俑'], '萬劍歸宗・劍魔獨孤'], // 16
+    ['幻音迷林', ['魅惑狐妖', '攝魂樹精', '音律花妖'], '九尾天狐・蘇妲己（幻影）'], // 17
+    ['天雷淬體峰', ['雷電雲獸', '引雷銅人', '紫電飛廉'], '雷劫化身・九天神雷將'], // 18
+    ['血煞魔淵', ['嗜血魔修', '白骨戰士', '怨念血靈'], '血海魔君・冥河老祖'], // 19
+    ['太古藏經閣', ['墨汁書靈', '護法金甲', '陣法幻象'], '掃地神僧・無相尊者'], // 20
+    ['龍骨荒原', ['亡靈骨龍', '荒原沙蟲', '墮落龍裔'], '太古龍魂・燭九陰（分身）'], // 21
+    ['無盡沙海', ['流沙巨人', '黃金聖甲蟲', '幻影沙盜'], '樓蘭古國・不朽法老王'], // 22
+    ['九幽黃泉路', ['勾魂無常', '忘川水鬼', '彼岸花妖'], '幽冥鬼帝・酆都大帝（投影）'], // 23
+    ['星辰隕落谷', ['星光元素', '隕鐵魔像', '虛空行者'], '星辰守護者・天罡星君'], // 24
+    ['涅槃鳳凰巢', ['浴火神鳥', '梧桐樹靈', '烈焰護法'], '不死神凰・焚天聖女'], // 25
+    ['空間裂縫', ['虛空掠食者', '扭曲影魔', '混亂法則體'], '空間領主・虛無吞炎'], // 26
+    ['上古神魔戰場', ['不滅戰魂', '殘缺神兵', '墮落天使'], '戰神殘念・刑天（無首戰魂）'], // 27
+    ['時間長河支流', ['歲月蠕蟲', '過去幻影', '未來鏡像'], '時光守衛・歲月輪迴使'], // 28
+    ['登仙階', ['心魔幻象', '護道天兵', '雷劫靈獸'], '守門天將・二郎顯聖真君（法相）'], // 29
+    ['南天門（下界終點）', ['巡天力士', '仙界律令使', '雲端神獸'], '鎮守天王・托塔李天王（分靈）'], // 30
+  ];
+
   /* ══════════ 設定區：名稱與數值都在這裡改 ══════════ */
   const CFG = {
-    areaCount: 10,
-    areaName: n => `第${n}區`,
-    monsterName: (area, i) => `怪物${i + 1}`,
-    bossName: area => `王${area}`,
+    areaCount: STAGES.length,
+    mapName: n => STAGES[n - 1][0],
+    areaName: n => `第${n}關・${STAGES[n - 1][0]}`,
+    phaseName: n => PHASES[Math.floor((n - 1) / 10)],
+    monsterName: (area, i) => STAGES[area - 1][1][i], // i＝0～2
+    bossName: area => STAGES[area - 1][2],
     defaultHeroName: '主角',
 
     hero: { hp: 100, atk: 10, def: 5, spd: 10 },
@@ -20,10 +57,10 @@
     pointsPerLevel: 5,
     expToNext: level => 50 * level,
 
-    monster: { hp: 30, atk: 8, def: 4, spd: 8 }, // 第 1 區
-    growth: 1.5,                                  // 每區血、攻、防倍率
-    boss: { hp: 5, atk: 1.5, def: 1.5 },          // 王＝同區小怪的倍數
-    exp: 15, expGrowth: 1.4,                      // 第 1 區小怪經驗、每區倍率
+    monster: { hp: 30, atk: 8, def: 4, spd: 8 }, // 第 1 關
+    growth: 1.5,                                  // 每關血、攻、防倍率
+    boss: { hp: 5, atk: 1.5, def: 1.5 },          // 王＝同關小怪的倍數
+    exp: 15, expGrowth: 1.4,                      // 第 1 關小怪經驗、每關倍率
     bossExpMul: area => 10 + area,
 
     attackInterval: spd => 30 / spd,              // 秒
@@ -72,6 +109,11 @@
     e.level = Math.max(1, Math.round(num(e.level, 1)));
     e.unlocked = Math.min(CFG.areaCount, Math.max(1, Math.round(num(e.unlocked, 1))));
     e.area = Math.min(e.unlocked, Math.max(1, Math.round(num(e.area, 1))));
+    // 王已打敗、下一關還沒開（例如舊版只有 10 關的存檔）→ 直接開放
+    while (e.unlocked < CFG.areaCount && e.areas[e.unlocked - 1].boss) {
+      if (e.area === e.unlocked) { e.area++; e.retreat = null; }
+      e.unlocked++;
+    }
     checked.add(e);
     return e;
   }
@@ -155,9 +197,10 @@
     }
     rt.boss = boss;
     rt.foes = [];
+    const kinds = [0, 1, 2]; // 抽過的就移除，同一場不重複
     for (let i = 0; i < count; i++) {
       const s = monsterStats(e.area, boss);
-      rt.foes.push(Object.assign(s, { name: boss ? CFG.bossName(e.area) : CFG.monsterName(e.area, i), max: s.hp, cd: CFG.attackInterval(s.spd) }));
+      rt.foes.push(Object.assign(s, { name: boss ? CFG.bossName(e.area) : CFG.monsterName(e.area, kinds.splice(Math.floor(Math.random() * kinds.length), 1)[0]), max: s.hp, cd: CFG.attackInterval(s.spd) }));
     }
     rt.target = 0;
     rt.heroCd = CFG.attackInterval(heroStats().spd);
@@ -196,7 +239,7 @@
     if (before < 1000 && a.p >= 1000) syncAchDot();
   }
 
-  // 一場打完（勝利）後，決定下一場去哪一區
+  // 一場打完（勝利）後，決定下一場去哪一關
   function afterWin() {
     const e = data();
     if (rt.boss && e.area === e.unlocked && e.unlocked < CFG.areaCount) {
@@ -211,7 +254,7 @@
     }
     save();
   }
-  // 打輸：回洞府，改去上一區練到升 1 級
+  // 打輸：回洞府，改去上一關練到升 1 級
   function onDefeat() {
     const e = data();
     if (e.area > 1) {
@@ -323,7 +366,9 @@
   #explorePanel .ex-mini{border:1px solid var(--stoneline);background:rgba(0,0,0,.35);color:var(--bone);border-radius:8px;padding:6px 10px;font-size:12px;font-weight:800}
   #explorePanel .ex-mini:disabled{opacity:.35;cursor:default}
   #explorePanel .ex-mini.on{background:linear-gradient(180deg,#6ee7b7,#10b981);color:#052e1f}
-  #exAreaName{flex:1;text-align:center;font-weight:900;font-size:15px}
+  #exAreaName{flex:1;min-width:0;text-align:center;font-weight:900;font-size:14px;line-height:1.3}
+  #explorePanel .ex-head button{white-space:nowrap}
+  #exStage{display:block;font-size:10px;color:var(--bone-dim)}
   #exPct{font-size:11px;color:var(--bone-dim);text-align:right;margin-bottom:6px}
   #exPctBar{height:6px;border-radius:99px;background:rgba(0,0,0,.4);overflow:hidden;margin-bottom:3px}
   #exPctBar b{display:block;height:100%;background:linear-gradient(90deg,#6ee7b7,#10b981)}
@@ -332,10 +377,10 @@
   .ex-inner{border-radius:9px;background:rgba(255,255,255,.09);border:1px solid var(--stoneline);padding:5px 5px 3px;position:relative}
   .ex-unit.target .ex-inner{border-color:#ffd046}
   .ex-unit.dead{opacity:.25;filter:grayscale(1)}
-  .ex-face{display:flex;align-items:center;justify-content:center;height:42px;border-radius:7px;background:#4472c4;color:#fff;font-weight:800;font-size:14px}
+  .ex-face{white-space:pre-line;text-align:center;line-height:1.25;display:flex;align-items:center;justify-content:center;height:42px;border-radius:7px;background:#4472c4;color:#fff;font-weight:800;font-size:14px}
   .ex-hero .ex-face{height:96px;background:rgba(68,114,196,.35);font-size:40px}
   .ex-hero .ex-face img{max-height:100%;max-width:100%}
-  .ex-boss{width:50%}.ex-boss .ex-face{height:80px;background:#7c2d92;font-size:20px}
+  .ex-boss{width:50%}.ex-boss .ex-face{height:80px;background:#7c2d92;font-size:15px}
   .ex-name{display:block;width:100%;background:none;border:0;color:var(--bone);font-weight:900;font-size:12px;padding:1px 0 3px}
   input.ex-name{background:#fff;color:#111;border-radius:5px;text-align:center}
   .ex-bar{height:9px;margin-top:4px;background:rgba(255,255,255,.18);border-radius:3px;overflow:hidden}
@@ -375,7 +420,7 @@
       <div class="tcTitle"><b>探索模式</b><small>自動探索・打造洞府</small></div>
       <div class="tcBadge" id="tcExBest"></div>
     </header>
-    <div class="tcBody"><div class="tcBig"><small>目前區域</small><b id="tcExArea"></b><em id="tcExSub"></em></div></div>
+    <div class="tcBody"><div class="tcBig"><small>目前關卡</small><b id="tcExArea"></b><em id="tcExSub"></em></div></div>
     <div class="tcActions">
       <button type="button" class="btn" id="exEnter">進入</button>
       <button type="button" class="btn ghost" id="exQuick"></button>
@@ -388,7 +433,7 @@
     <div class="ex-head">
       <button type="button" class="ex-mini" id="exBack">← 試煉</button>
       <button type="button" class="ex-mini" id="exPrev">◀</button>
-      <div id="exAreaName"></div>
+      <div id="exAreaName"><span id="exMapName"></span><small id="exStage"></small></div>
       <button type="button" class="ex-mini" id="exNext">▶</button>
       <button type="button" class="ex-mini" id="exRun"></button>
     </div>
@@ -486,7 +531,7 @@
     nameBtn.onclick = () => editName(nameBtn);
     hero.querySelector('.ex-inner').prepend(nameBtn);
     units = { hero, foes: rt.foes.map((f, i) => {
-      const u = makeUnit(rt.boss ? 'ex-boss' : '', f.name);
+      const u = makeUnit(rt.boss ? 'ex-boss' : '', f.name.replace('・', '\n')); // 首領稱號與名字分兩行
       u.onclick = () => { if (f.hp > 0) { rt.target = i; render(); } };
       return u;
     }) };
@@ -601,13 +646,14 @@
     const pct = (a.p / 10).toFixed(1) + '%';
     const status = rt.running ? '探索中' : '休息中';
     // 試煉頁卡片
-    setText('tcExBest', `最高 ${CFG.areaName(e.unlocked)}`);
-    setText('tcExArea', CFG.areaName(e.area));
-    setText('tcExSub', `Lv.${e.level}・探索度 ${pct}・${status}`);
+    setText('tcExBest', `最高 第${e.unlocked}關`);
+    setText('tcExArea', CFG.mapName(e.area));
+    setText('tcExSub', `第${e.area}關・Lv.${e.level}・探索度 ${pct}・${status}`);
     setText('exQuick', rt.running ? '返回洞府' : '出發');
     if (!viewOpen()) return;
 
-    setText('exAreaName', CFG.areaName(e.area));
+    setText('exMapName', CFG.mapName(e.area));
+    setText('exStage', `第${e.area}關・${CFG.phaseName(e.area).split('：')[0]}`);
     setText('exRun', rt.running ? '返回洞府' : '出發');
     $('exRun').classList.toggle('on', !rt.running);
     $('exPrev').disabled = e.area <= 1;
@@ -648,9 +694,9 @@
   const ACH_EXPLORE = [];
   for (let n = 1; n <= CFG.areaCount; n++) {
     const prog = () => Math.floor(data().areas[n - 1].p / 10);
-    ACH_EXPLORE.push({ id: 'explore_' + n, icon: '🧭', name: `${CFG.areaName(n)}探索度 100%`, gem: CFG.achGem(n), goal: 100, prog, test: () => prog() >= 100 });
+    ACH_EXPLORE.push({ id: 'explore_' + n, icon: '🧭', name: `${CFG.areaName(n)} 探索度 100%`, gem: CFG.achGem(n), goal: 100, prog, test: () => prog() >= 100 });
   }
-  ACH_EXPLORE.anyOrder = true; // 各區可以不照順序完成
+  ACH_EXPLORE.anyOrder = true; // 各關可以不照順序完成
   ACH_CHAINS.splice(ACH_CHAINS.findIndex(c => c.key === 'abyss') + 1, 0, { key: 'explore', title: '探索成就', list: ACH_EXPLORE });
 
   /* ══════════ 背景音樂：回傳這個畫面要播的曲目（找不到檔案就用後面的備用曲） ══════════ */
