@@ -229,5 +229,47 @@
     "spelling": "lumah",
     "audio": "./audio/33.mp3",
     "category": "場所"
+  },
+  {
+    "id": 34,
+    "meaning": "重的",
+    "spelling": "mahusbu",
+    "audio": "./audio/34.mp3",
+    "category": "形容詞"
+  },
+  {
+    "id": 35,
+    "meaning": "輕的",
+    "spelling": "manasʼak",
+    "audio": "./audio/35.mp3",
+    "category": "形容詞"
+  },
+  {
+    "id": 36,
+    "meaning": "高的",
+    "spelling": "malauskav",
+    "audio": "./audio/36.mp3",
+    "category": "形容詞"
+  },
+  {
+    "id": 37,
+    "meaning": "四",
+    "spelling": "paat",
+    "audio": "./audio/37.mp3",
+    "category": "數字"
+  },
+  {
+    "id": 38,
+    "meaning": "五",
+    "spelling": "ima",
+    "audio": "./audio/38.mp3",
+    "category": "數字"
+  },
+  {
+    "id": 39,
+    "meaning": "六",
+    "spelling": "nuum",
+    "audio": "./audio/39.mp3",
+    "category": "數字"
   }
 ]
