@@ -174,7 +174,7 @@ body{
 /* ── 選關畫面 ──────────────────────────────── */
 #levelSelectPanel{flex:1;overflow-y:auto;overscroll-behavior:contain}
 #levelSelectPanel.hidden{display:none}
-#lvNav{display:flex;align-items:stretch;gap:9px;margin-top:8px}
+#lvNav{display:flex;align-items:stretch;gap:9px;margin-top:2px}
 #lvNav button{flex:0 0 56px;border-radius:13px;border:1px solid var(--stoneline);background:rgba(0,0,0,.3);color:var(--bone);font-size:22px;font-weight:900;font-family:inherit;cursor:pointer}
 #lvNav button:active{transform:translateY(2px)}
 #lvNav button:disabled{opacity:.3;cursor:not-allowed}
@@ -183,10 +183,10 @@ body{
 #lvNavSub{font-size:11px;color:var(--bone-dim)}
 #lvNavChip{width:14px;height:14px;border-radius:99px;box-shadow:0 0 9px currentColor}
 #lvGo{margin-top:10px}
-#lvGridToggle{margin-top:10px;width:100%}
+#lvGridToggle{margin-top:0}
 #levelGrid.hidden{display:none}
 .lvCard.sel{border-color:#fff;box-shadow:0 0 0 2px #fff}
-#levelGrid{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;margin-top:6px}
+#levelGrid{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;margin-top:0;max-height:340px;overflow-y:auto;overscroll-behavior:contain}
 .lvCard{
   position:relative;aspect-ratio:1/1;border-radius:13px;border:1px solid var(--stoneline);
   background:rgba(0,0,0,.3);display:flex;flex-direction:column;align-items:center;justify-content:center;
@@ -281,9 +281,43 @@ body{
 }
 
 /* 開場 / 結算覆蓋層 */
-#modeTabs{display:flex;gap:8px;margin-bottom:12px}
-.modeTab{flex:1;padding:10px 6px;border-radius:11px;border:1px solid var(--stoneline);background:rgba(0,0,0,.3);color:var(--bone-dim);font-family:inherit;font-size:13px;font-weight:900;cursor:pointer}
-.modeTab.on{color:var(--ember-hot);border-color:var(--ember);box-shadow:0 0 12px rgba(255,106,31,.25)}
+
+/* ── 試煉頁：三格模式卡 ───────────────────── */
+.trialHead{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:10px}
+.trialHead span{font-size:11px;color:var(--bone-dim)}
+.trialCard{
+  --tc:#ff6a1f;--tc2:#ffd046;
+  position:relative;margin-bottom:12px;border-radius:16px;overflow:hidden;
+  border:1px solid color-mix(in srgb,var(--tc) 55%,transparent);
+  background:
+    radial-gradient(120% 90% at 0% 0%,color-mix(in srgb,var(--tc) 22%,transparent),transparent 60%),
+    linear-gradient(180deg,#2a1a2c,#1a0f1e);
+  box-shadow:0 6px 18px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.06);
+}
+.trialCard::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:linear-gradient(180deg,var(--tc2),var(--tc))}
+.trialCard[data-theme=abyss]{--tc:#8b5cf6;--tc2:#5fd8ff}
+.trialCard[data-theme=new]{--tc:#6b7280;--tc2:#9ca3af}
+.trialCard.locked{filter:saturate(.35);opacity:.8}
+.tcHead{display:flex;align-items:center;gap:10px;padding:12px 12px 6px 16px}
+.tcIcon{width:38px;height:38px;border-radius:11px;display:flex;align-items:center;justify-content:center;font-size:21px;background:rgba(0,0,0,.35);border:1px solid color-mix(in srgb,var(--tc) 50%,transparent);flex:0 0 38px}
+.tcTitle{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.tcTitle b{font-size:17px;font-weight:900;letter-spacing:.5px}
+.tcTitle small{font-size:11px;color:var(--bone-dim)}
+.tcBadge{font-size:11px;font-weight:900;color:var(--tc2);background:rgba(0,0,0,.4);border:1px solid color-mix(in srgb,var(--tc) 45%,transparent);border-radius:99px;padding:4px 9px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.tcBody{padding:6px 12px 4px 16px}
+.tcBig{display:flex;flex-direction:column;align-items:center;gap:3px;padding:12px 6px;border-radius:13px;background:rgba(0,0,0,.3);border:1px solid var(--stoneline)}
+.tcBig small{font-size:11px;color:var(--bone-dim)}
+.tcBig b{font-size:26px;font-weight:900;font-variant-numeric:tabular-nums}
+.tcBig em{font-style:normal;font-size:11px;color:var(--bone-dim);min-height:14px}
+.tcActions{display:flex;gap:9px;padding:10px 12px 12px 16px}
+.tcActions .btn{flex:1;margin:0;width:auto}
+.tcActions .btn:first-child{flex:1.4}
+.tcExpand{padding:0 12px 12px 16px}
+.tcExpand.hidden{display:none}
+.trialCard[data-theme=abyss] .btn:not(.ghost):not(:disabled){background:linear-gradient(180deg,#8b5cf6,#6d3fd8);box-shadow:0 4px 0 #4a2a9c;color:#fff}
+.trialCard[data-theme=abyss] .btn:not(.ghost):not(:disabled):active{box-shadow:0 1px 0 #4a2a9c}
+.trialCard .btn:disabled{opacity:.45}
+.tcExpand .card{margin:0 0 8px}
 #mainPanel.hidden,#abyssPanel.hidden{display:none}
 .abyssStat{display:flex;justify-content:space-between;font-size:13px;font-weight:800;padding:6px 0;border-bottom:1px dashed var(--stoneline)}
 .abyssStat:last-child{border-bottom:0}
@@ -594,23 +628,62 @@ p.sub{font-size:12px;color:var(--bone-dim);margin:0 0 14px;line-height:1.6}
     <section class="screen on" id="screen-battle">
 
       <div id="levelSelectPanel" class="pad">
-        <div id="modeTabs">
-          <button type="button" class="modeTab on" data-mode="main">⚔️ 主線關卡</button>
-          <button type="button" class="modeTab" data-mode="abyss">🌀 無盡深淵</button>
-        </div>
-        <div id="mainPanel">
-        <h2 class="sec">烈焰試煉場</h2>
-        <p class="sub">每關 20 波，關內怪物只會小幅變強，換關卡才會難度跳升。</p>
-        <div id="lvNav">
-          <button type="button" id="lvPrev" aria-label="上一關">◀</button>
-          <div id="lvNavMid"><span id="lvNavChip"></span><b id="lvNavNum">第 1 關</b><span id="lvNavSub"></span></div>
-          <button type="button" id="lvNext" aria-label="下一關">▶</button>
-        </div>
-        <button type="button" class="btn" id="lvGo">挑戰</button>
-        <button type="button" class="btn ghost sm" id="lvGridToggle">展開全部關卡</button>
-        <div id="levelGrid" class="hidden"></div>
-        </div>
-        <div id="abyssPanel" class="hidden"></div>
+        <div class="trialHead"><h2 class="sec">試煉</h2><span>選擇一種挑戰模式</span></div>
+
+        <!-- 第一格：主線關卡 -->
+        <section class="trialCard" id="trialMain" data-theme="main">
+          <header class="tcHead">
+            <span class="tcIcon">⚔️</span>
+            <div class="tcTitle"><b>主線關卡</b><small>烈焰試煉場・每關 20 波</small></div>
+            <div class="tcBadge" id="tcMainBest">最高 第 1 關</div>
+          </header>
+          <div class="tcBody">
+            <div id="lvNav">
+              <button type="button" id="lvPrev" aria-label="上一關">◀</button>
+              <div id="lvNavMid"><span id="lvNavChip"></span><b id="lvNavNum">第 1 關</b><span id="lvNavSub"></span></div>
+              <button type="button" id="lvNext" aria-label="下一關">▶</button>
+            </div>
+          </div>
+          <div class="tcActions">
+            <button type="button" class="btn" id="lvGo">挑戰</button>
+            <button type="button" class="btn ghost" id="lvGridToggle">其他關卡 ▾</button>
+          </div>
+          <div id="levelGrid" class="tcExpand hidden"></div>
+        </section>
+
+        <!-- 第二格：無盡深淵 -->
+        <section class="trialCard" id="trialAbyss" data-theme="abyss">
+          <header class="tcHead">
+            <span class="tcIcon">🌀</span>
+            <div class="tcTitle"><b>無盡深淵</b><small>波數無限・每 10 波答題強化</small></div>
+            <div class="tcBadge" id="tcAbyssBest">最高 0 波</div>
+          </header>
+          <div class="tcBody">
+            <div class="tcBig"><small>起始波數</small><b id="tcAbyssStart">第 1 波</b><em id="tcAbyssSub"></em></div>
+          </div>
+          <div class="tcActions">
+            <button type="button" class="btn" id="abGo">挑戰</button>
+            <button type="button" class="btn ghost" id="abToggle">其他波數 ▾</button>
+          </div>
+          <div id="abyssPanel" class="tcExpand hidden"></div>
+        </section>
+
+        <!-- 第三格：新模式（框架，內容待開發） -->
+        <section class="trialCard locked" id="trialNew" data-theme="new">
+          <header class="tcHead">
+            <span class="tcIcon">✨</span>
+            <div class="tcTitle"><b>新模式</b><small>敬請期待</small></div>
+            <div class="tcBadge">🔒 未開放</div>
+          </header>
+          <div class="tcBody">
+            <div class="tcBig"><small>尚未開放</small><b>即將推出</b><em>新玩法開發中</em></div>
+          </div>
+          <div class="tcActions">
+            <button type="button" class="btn" id="newGo" disabled>挑戰</button>
+            <button type="button" class="btn ghost" id="newToggle" disabled>其他關卡 ▾</button>
+          </div>
+          <div id="newPanel" class="tcExpand hidden"></div>
+        </section>
       </div>
 
       <div id="stage" class="hidden">
@@ -1816,7 +1889,7 @@ function freshState(){
     indigTier:IndigenousQuiz.createTierState(), // ← 族語階層解鎖進度，整包存檔
     qs:{ correct:0, wrong:0, streak:0, best:0, shield:3, shieldProgress:0 },
     best:{ wave:0, kills:0 },
-    abyss:{ bestWave:0, startWave:1 },        // 無盡深淵：歷史最高波數、下次選擇的起始波
+    abyss:{ bestWave:0, startWave:1, startCustom:false },        // 無盡深淵：歷史最高波數、下次選擇的起始波
     unlockedLevel:1,                         // 目前解鎖到第幾關
     levelRecords:{},                          // { [level]: {cleared, bestWave, bestKills} }
     seenIntro:false,
@@ -1932,7 +2005,8 @@ function load(){
       beam: Object.assign({draws:0}, (d.skills&&d.skills.beam)||{}),
     };
     state.levelRecords = Object.assign({}, d.levelRecords||{});
-    state.abyss = Object.assign({ bestWave:0, startWave:1 }, d.abyss||{});
+    state.abyss = Object.assign({ bestWave:0, startWave:1, startCustom:false }, d.abyss||{});
+    state.abyss.startCustom = !!state.abyss.startCustom;
     state.abyss.bestWave  = Math.max(0, Math.round(fin(state.abyss.bestWave, 0)));
     state.abyss.startWave = Math.max(1, Math.round(fin(state.abyss.startWave, 1)));
     state.relics = Object.assign({}, d.relics||{});
@@ -2912,9 +2986,7 @@ function openStage(){
 /* 選關：預設停在「最近已通關（最高已過關）」的關卡，左右鍵一關一關切換，「挑戰」進入；全部關卡格子可展開直接點選 */
 let selectedLevel = null;
 function defaultSelectedLevel(){
-  let best = 0;
-  for(const k in state.levelRecords){ if(state.levelRecords[k] && state.levelRecords[k].cleared) best = Math.max(best, Number(k)); }
-  return Math.max(1, Math.min(LEVEL_COUNT, best || 1));
+  return Math.max(1, Math.min(LEVEL_COUNT, state.unlockedLevel)); // 預設停在目前最高可挑戰的關卡
 }
 function selectLevel(lv){
   const maxLv = Math.min(LEVEL_COUNT, state.unlockedLevel);
@@ -2954,6 +3026,7 @@ function renderLevelSelect(){
   document.getElementById('lvPrev').disabled = selectedLevel <= 1;
   document.getElementById('lvNext').disabled = selectedLevel >= maxLv;
   document.getElementById('lvGo').textContent = `挑戰第 ${selectedLevel} 關`;
+  document.getElementById('tcMainBest').textContent = `最高 第 ${maxLv} 關`;
   const sel = grid.querySelector('.lvCard.sel');
   if(sel && !grid.classList.contains('hidden')) sel.scrollIntoView({ block:'nearest' });
 }
@@ -2964,7 +3037,7 @@ document.getElementById('lvGridToggle').onclick = ()=>{
   const g = document.getElementById('levelGrid');
   const hide = !g.classList.contains('hidden');
   g.classList.toggle('hidden', hide);
-  document.getElementById('lvGridToggle').textContent = hide ? '展開全部關卡' : '收合全部關卡';
+  document.getElementById('lvGridToggle').textContent = hide ? '其他關卡 ▾' : '收合 ▴';
   if(!hide) renderLevelSelect();
 };
 // 鍵盤 ← → 也能切關（選關畫面顯示中、且沒有在輸入文字時）
@@ -3081,7 +3154,7 @@ function endAbyss(settled){
   state.gem = Math.max(0, fin(state.gem, 0) + gemGain);
   state.abyss.bestWave = Math.max(prevBest, wave);
   state.best.kills = Math.max(state.best.kills, run.kills);
-  state.abyss.startWave = abyssMaxStart(); // 再次挑戰預設為目前可選的最高波次（含深淵躍遷儀）
+  state.abyss.startWave = abyssMaxStart(); state.abyss.startCustom = false; // 再次挑戰預設為目前可選的最高波次（含深淵躍遷儀）
   save(); syncUI(); renderAbyssPanel();
 
   document.getElementById('ovTitle').textContent = settled ? '🏁 深淵結算' : '深淵吞沒了你';
@@ -3337,39 +3410,44 @@ document.getElementById('aqNext').onclick = ()=>{
   syncBattleHud();
 };
 
-/* ── 無盡深淵：選關面板（模式分頁） ── */
-let selectedMode = 'main';
-function applyMode(){
-  if(selectedMode === 'abyss' && !abyssUnlocked()) selectedMode = 'main';
-  document.getElementById('mainPanel').classList.toggle('hidden', selectedMode !== 'main');
-  document.getElementById('abyssPanel').classList.toggle('hidden', selectedMode !== 'abyss');
-  document.querySelectorAll('.modeTab').forEach(t=>{
-    t.classList.toggle('on', t.dataset.mode === selectedMode);
-    if(t.dataset.mode === 'abyss') t.textContent = abyssUnlocked() ? '🌀 無盡深淵' : '🔒 無盡深淵';
-  });
-  if(selectedMode === 'abyss') renderAbyssPanel();
-}
-document.querySelectorAll('.modeTab').forEach(t=>{
-  t.onclick = ()=>{
-    if(t.dataset.mode === 'abyss' && !abyssUnlocked()){ toast(`通關第 ${FAR_START_LEVEL - 1} 關、解鎖環形遠景後開放無盡深淵`); return; }
-    selectedMode = t.dataset.mode; applyMode();
-  };
-});
+/* ── 試煉頁：無盡深淵卡 ── */
+let abyssExpanded = false;
+function applyMode(){ renderAbyssPanel(); }
 function abyssClampStart(v){ return Math.max(1, Math.min(abyssMaxStart(), Math.round(fin(Number(v), 1)))); }
 function renderAbyssPanel(){
   const box = document.getElementById('abyssPanel');
   if(!box) return;
-  if(!abyssUnlocked()){
-    box.innerHTML = `<h2 class="sec">🌀 無盡深淵</h2>
-      <p class="sub">通關第 ${FAR_START_LEVEL - 1} 關、解鎖環形遠景模式後同步開放。（目前解鎖到第 ${state.unlockedLevel} 關）</p>`;
+  const unlocked = abyssUnlocked();
+  const card = document.getElementById('trialAbyss');
+  card.classList.toggle('locked', !unlocked);
+  const go = document.getElementById('abGo'), tg = document.getElementById('abToggle');
+  const best = Math.max(0, fin(state.abyss.bestWave, 0)), maxStart = abyssMaxStart();
+  document.getElementById('tcAbyssBest').textContent = unlocked ? `最高 ${best} 波` : '🔒 未解鎖';
+  if(!unlocked){
+    go.disabled = tg.disabled = true;
+    document.getElementById('tcAbyssStart').textContent = '尚未解鎖';
+    document.getElementById('tcAbyssSub').textContent = `通關第 ${FAR_START_LEVEL - 1} 關、解鎖環形遠景後開放（目前解鎖到第 ${state.unlockedLevel} 關）`;
+    box.classList.add('hidden'); box.innerHTML = ''; tg.textContent = '其他波數 ▾';
     return;
   }
-  const best = state.abyss.bestWave, maxStart = abyssMaxStart();
+  go.disabled = tg.disabled = false;
+  if(!state.abyss.startCustom) state.abyss.startWave = maxStart;   // 預設＝目前可選的最高起始波
   state.abyss.startWave = abyssClampStart(state.abyss.startWave);
   const sw = state.abyss.startWave;
+  go.textContent = `挑戰第 ${sw} 波`;
+  go.onclick = ()=>openAbyssConfirm();
+  tg.textContent = abyssExpanded ? '收合 ▴' : '其他波數 ▾';
+  tg.onclick = ()=>{ abyssExpanded = !abyssExpanded; renderAbyssPanel(); };
+  const topLine = ()=>{
+    const v = state.abyss.startWave, k = abyssSkippedQuizzes(v);
+    document.getElementById('tcAbyssStart').textContent = `第 ${v} 波`;
+    document.getElementById('tcAbyssSub').textContent = (state.abyss.startCustom ? '自訂起始波' : '預設：最高起始波') + (k > 0 ? `・跳過 ${k} 次答題` : '');
+    go.textContent = `挑戰第 ${v} 波`;
+  };
+  topLine();
+  box.classList.toggle('hidden', !abyssExpanded);
+  if(!abyssExpanded){ box.innerHTML = ''; return; }
   box.innerHTML = `
-    <h2 class="sec">🌀 無盡深淵</h2>
-    <p class="sub">波數無限，怪物每 10 波血量 ×10。怪物以第 1 關第 1 波為基礎，只有鋼鐵血量、遠距射程、守護圈使用最後解鎖關卡。每 10 波暫停答題，答對以火球清除小怪並讓攻擊與生命 ×${ABYSS_BUFF}。</p>
     <div class="card">
       <div class="abyssStat"><span>歷史最高波數</span><span>${best}</span></div>
       <div class="abyssStat"><span>目前每波數量</span><span id="abQuota">${abyssQuotaAt(sw)} 隻</span></div>
@@ -3385,9 +3463,10 @@ function renderAbyssPanel(){
         <button type="button" class="adm-stepbtn" data-abstep="10">+10</button>
       </div>
       <input type="range" id="abStartRange" min="1" max="${maxStart}" value="${sw}" ${maxStart <= 1 ? 'disabled' : ''}>
-      <div id="abStartNote" style="font-size:11px;color:var(--bone-dim);line-height:1.7"></div>
+      <button type="button" class="btn ghost sm" id="abMax" style="margin-top:6px">設為最高（第 ${maxStart} 波）</button>
+      <div id="abStartNote" style="font-size:11px;color:var(--bone-dim);line-height:1.7;margin-top:6px"></div>
     </div>
-    <button type="button" class="btn" id="abGo">進入深淵</button>`;
+    <p class="sub" style="margin:0">怪物以第 1 關第 1 波為基礎，每 10 波血量 ×10；每 10 波暫停答題，答對以火球清除小怪並讓攻擊與生命 ×${ABYSS_BUFF}。</p>`;
   const num = box.querySelector('#abStartNum'), rng = box.querySelector('#abStartRange'), note = box.querySelector('#abStartNote');
   const refresh = ()=>{
     const v = state.abyss.startWave, k = abyssSkippedQuizzes(v);
@@ -3395,12 +3474,13 @@ function renderAbyssPanel(){
     note.innerHTML = k > 0
       ? `跳過的 ${k} 次答題視為全對：開局攻擊與生命 ×${fmtX(Decimal.pow(ABYSS_BUFF, k))}。`
       : '從第 1 波開始，沒有跳過的答題。';
+    topLine();
   };
-  const setV = v=>{ state.abyss.startWave = abyssClampStart(v); num.value = state.abyss.startWave; rng.value = state.abyss.startWave; refresh(); save(); };
+  const setV = (v, custom=true)=>{ state.abyss.startCustom = custom; state.abyss.startWave = abyssClampStart(v); num.value = state.abyss.startWave; rng.value = state.abyss.startWave; refresh(); save(); };
   num.onchange = ()=>setV(num.value);
   rng.oninput = ()=>setV(rng.value);
   box.querySelectorAll('[data-abstep]').forEach(b=>{ b.onclick = ()=>setV(state.abyss.startWave + Number(b.dataset.abstep)); });
-  box.querySelector('#abGo').onclick = ()=>openAbyssConfirm();
+  box.querySelector('#abMax').onclick = ()=>setV(abyssMaxStart(), false);
   refresh();
 }
 function openAbyssConfirm(){
