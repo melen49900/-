@@ -2149,7 +2149,7 @@ const BGM_FOLDER = './audio/';
 const BGM_ABYSS_QUIZ_VOLUME = 0.1; // 深淵答題時的音樂音量（拉桿設得更低時以拉桿為準）
 
 // 預設音量（1 = 100%）。族語錄音最高可放大到 3 = 300%
-const VOLUME_DEFAULT = { voice:1, tts:0.5, music:0.4 };
+const VOLUME_DEFAULT = { voice:1, tts:0.8, music:0.3 };
 const volumeCfg = { ...VOLUME_DEFAULT };
 Object.keys(volumeCfg).forEach(k=>{
   const v = parseFloat(localStorage.getItem('td_vol_' + k));
