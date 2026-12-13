@@ -38,9 +38,9 @@
 
     cave: {
       baseRegen: 5, regenPerLv: 5, statPerLv: 0.1,
-      cost: n => ({ stone: 50 + 20 * n, rune: 15 * n, wood: 20 * n, steel: 10 * n, gem: 200 + 10 * n }), // n＝要升到的等級
+      cost: n => ({ stone: 50 + 20 * n, rune: 14 * n, wood: 20 * n, steel: 10 * n, gem: 200 + 10 * n }), // n＝要升到的等級
     },
-    worker: { max: 10, cost: n => 100 * n, cycle: 10, wood: 2, steel: 1 },
+    worker: { max: 10, cost: n => 100 * n, cycle: 10, wood: 2, steel: 1, rune: 1, runeWood: 1 }, // 每人每輪產量；runeWood＝做 1 次符文消耗的靈材
 
     moveTime: 0.4, winTime: 0.6,
     bgm: { fight: ['BGM-explore.mp3', 'BGM-battle.mp3'], boss: ['BGM-boss.mp3', 'BGM-demon.mp3'], cave: ['BGM-cave.mp3', 'BGM-explore.mp3', 'BGM-battle.mp3'] },
@@ -48,6 +48,14 @@
   const RES_NAME = { stone: '靈石', rune: '符文', wood: '靈材', steel: '鋼鐵', gem: '鑽石' };
   const STAT_NAME = { hp: '生命', atk: '攻擊', def: '防禦', spd: '速度' };
   const STATS = Object.keys(STAT_NAME);
+  const JOBS = ['wood', 'steel', 'rune']; // 採集工作（畫面順序）
+  const svg = body => `<svg class="ex-ico" viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
+  const JOB_ICON = {
+    wood: svg('<path d="M7 6h11a4 6 0 0 1 0 12H7z" fill="#8b5a2b"/><path d="M10 10h8M9 14h7" stroke="#5c3a1a" stroke-width="1.3" fill="none"/><ellipse cx="7" cy="12" rx="4.5" ry="6" fill="#e0b277" stroke="#8b5a2b" stroke-width="1.5"/><ellipse cx="7" cy="12" rx="2" ry="3" fill="none" stroke="#8b5a2b"/>'),
+    steel: svg('<path d="M7 7h10l2 5H5z" fill="#f1f5f9"/><path d="M5 12h14l3 7H2z" fill="#aab4c0"/><path d="M8 8.5h5" stroke="#fff" stroke-width="1.3"/>'),
+    rune: svg('<path d="M12 2l8 5v10l-8 5-8-5V7z" fill="#7c3aed" stroke="#c4b5fd" stroke-width="1.5"/><path d="M10 7v10M10 8l5 3-5 3" stroke="#fff" stroke-width="1.6" fill="none"/>'),
+  };
+  const workerTotal = w => w.idle + JOBS.reduce((t, k) => t + w[k], 0);
 
   /* ══════════ 存檔 ══════════ */
   const num = (v, d) => (Number.isFinite(v) && v >= 0 ? v : d);
@@ -58,7 +66,7 @@
     e = state.explore = Object.assign({ level: 1, exp: 0, auto: false, name: CFG.defaultHeroName, area: 1, unlocked: 1, cave: 0, gather: 0, retreat: null }, e);
     e.alloc = Object.assign({ hp: 0, atk: 0, def: 0, spd: 0 }, e.alloc);
     e.res = Object.assign({ stone: 0, rune: 0, wood: 0, steel: 0 }, e.res);
-    e.workers = Object.assign({ wood: 0, steel: 0 }, e.workers);
+    e.workers = Object.assign({ wood: 0, steel: 0, rune: 0, idle: 0 }, e.workers);
     e.areas = Array.isArray(e.areas) ? e.areas : [];
     for (let i = 0; i < CFG.areaCount; i++) e.areas[i] = Object.assign({ p: 0, boss: false }, e.areas[i]); // p：探索度（0～1000＝0%～100%）
     e.level = Math.max(1, Math.round(num(e.level, 1)));
@@ -252,13 +260,17 @@
 
   function gather(dt) {
     const e = data(), w = e.workers;
-    if (!w.wood && !w.steel) { e.gather = 0; return; }
+    if (!JOBS.some(k => w[k])) { e.gather = 0; return; }
     e.gather += dt;
     let got = false;
     while (e.gather >= CFG.worker.cycle) {
       e.gather -= CFG.worker.cycle;
       e.res.wood += w.wood * CFG.worker.wood;
       e.res.steel += w.steel * CFG.worker.steel;
+      // 符文：靈材先入庫再消耗；不夠時只做得起的人數
+      const made = Math.min(w.rune, Math.floor(e.res.wood / CFG.worker.runeWood));
+      e.res.wood -= made * CFG.worker.runeWood;
+      e.res.rune += made * CFG.worker.rune;
       got = true;
     }
     if (got) save();
@@ -349,6 +361,9 @@
   .ex-gbar b{display:block;height:100%;background:linear-gradient(90deg,#bff0ff,#5fd8ff)}
   .ex-note{font-size:11px;color:var(--bone-dim)}
   .ex-lack{color:#fda4c0}
+  .ex-ico{width:20px;height:20px;vertical-align:-5px;margin-right:4px}
+  #explorePanel .ex-step{width:34px;padding:4px 0;font-size:16px;line-height:1.2}
+  .ex-count{min-width:36px;text-align:center;font-weight:900;font-variant-numeric:tabular-nums}
   `;
   document.head.appendChild(css);
 
@@ -536,11 +551,16 @@
       return `<div class="ex-row"><span><b>洞府 ${e.cave} 級</b><br>回復 ${regen()} 生命/秒　攻、防、生命 +${Math.round(e.cave * CFG.cave.statPerLv * 100)}%</span>${btn('cave', `升到 ${n} 級`, !enough)}</div>` +
         Object.keys(cost).map(k => `<div class="ex-row"><span>${RES_NAME[k]}</span><span class="${have(k) >= cost[k] ? '' : 'ex-lack'}">${Math.floor(have(k))} / ${cost[k]}</span></div>`).join('');
     }
-    const w = e.workers, total = w.wood + w.steel, W = CFG.worker;
+    const w = e.workers, total = workerTotal(w), W = CFG.worker;
     const full = total >= W.max, price = W.cost(total + 1);
-    return `<div class="ex-row"><span><b>員工 ${total}/${W.max}</b></span>${btn('hire', full ? '已滿員' : `雇用（💎${price}）`, full || state.gem < price)}</div>` +
-      `<div class="ex-row"><span>靈材 ${w.wood} 人　<span class="ex-note">每 ${W.cycle} 秒 +${w.wood * W.wood}</span></span>${btn('move:wood', '從鋼鐵調 1 人', !w.steel)}</div>` +
-      `<div class="ex-row"><span>鋼鐵 ${w.steel} 人　<span class="ex-note">每 ${W.cycle} 秒 +${w.steel * W.steel}</span></span>${btn('move:steel', '從靈材調 1 人', !w.wood)}</div>` +
+    const note = {
+      wood: `每 ${W.cycle} 秒 +${w.wood * W.wood}`,
+      steel: `每 ${W.cycle} 秒 +${w.steel * W.steel}`,
+      rune: `每人每 ${W.cycle} 秒：靈材 ${W.runeWood} → 符文 ${W.rune}`,
+    };
+    const step = (k, d, text, disabled) => `<button type="button" class="ex-mini ex-step" data-act="work:${k}:${d}" aria-label="${RES_NAME[k]}${d > 0 ? '增加' : '減少'} 1 人"${disabled ? ' disabled' : ''}>${text}</button>`;
+    return `<div class="ex-row"><span><b>員工 ${total}/${W.max}</b>　閒置 ${w.idle} 人</span>${btn('hire', full ? '已滿員' : `雇用（💎${price}）`, full || state.gem < price)}</div>` +
+      JOBS.map(k => `<div class="ex-row"><span>${JOB_ICON[k]}${RES_NAME[k]}　<span class="ex-note">${note[k]}</span></span>${step(k, -1, '−', !w[k])}<span class="ex-count">${w[k]} 人</span>${step(k, 1, '+', !w.idle)}</div>`).join('') +
       '<div class="ex-gbar"><b id="exGather"></b></div><div class="ex-note" id="exGatherText"></div>';
   }
   $('exBody').addEventListener('click', ev => {
@@ -560,15 +580,15 @@
       syncUI();
     }
     if (act === 'hire') {
-      const total = e.workers.wood + e.workers.steel, price = CFG.worker.cost(total + 1);
+      const total = workerTotal(e.workers), price = CFG.worker.cost(total + 1);
       if (total >= CFG.worker.max || state.gem < price) return;
       state.gem -= price;
-      e.workers.wood++;
+      e.workers.idle++;
       syncUI();
     }
-    if (act === 'move') {
-      const other = a === 'wood' ? 'steel' : 'wood';
-      if (e.workers[other] > 0) { e.workers[other]--; e.workers[a]++; }
+    if (act === 'work') { // 在閒置與工作之間調動 1 人
+      const w = e.workers, d = Number(n);
+      if (d > 0 ? w.idle > 0 : w[a] > 0) { w[a] += d; w.idle -= d; }
     }
     save();
     render();
@@ -614,9 +634,13 @@
     const html = bodyHtml();
     if (html !== bodySig) { bodySig = html; $('exBody').innerHTML = html; }
     if (tab === 'gather') {
-      const w = e.workers, has = w.wood + w.steel > 0;
-      $('exGather').style.width = (e.gather / CFG.worker.cycle * 100) + '%';
-      setText('exGatherText', !has ? '雇用員工後開始生產' : !rt.running ? '出發探索後才會生產' : `${Math.ceil(CFG.worker.cycle - e.gather)} 秒後獲得 靈材 ${w.wood * CFG.worker.wood}、鋼鐵 ${w.steel * CFG.worker.steel}`);
+      const w = e.workers, W = CFG.worker, has = JOBS.some(k => w[k]);
+      $('exGather').style.width = (e.gather / W.cycle * 100) + '%';
+      const wood = w.wood * W.wood;
+      const made = Math.min(w.rune, Math.floor((e.res.wood + wood) / W.runeWood));
+      const gains = [wood && `靈材 +${wood}`, w.steel && `鋼鐵 +${w.steel * W.steel}`, made && `符文 +${made * W.rune}（消耗靈材 ${made * W.runeWood}）`].filter(Boolean).join('、');
+      const lack = made < w.rune ? '　靈材不足，部分符文無法製作' : '';
+      setText('exGatherText', !has ? (w.idle ? '按 + 分配員工後開始生產' : '雇用員工後開始生產') : !rt.running ? '出發探索後才會生產' : `${Math.ceil(W.cycle - e.gather)} 秒後：${gains || '無產出'}${lack}`);
     }
   }
 
