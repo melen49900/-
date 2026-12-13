@@ -1,0 +1,642 @@
+/**
+ * explore-mode.js ── 探索模式（獨立檔案，放在與遊戲 html 同一層）
+ * 使用主程式的：state、save()、syncUI()、syncAchDot()、toast()、currentHeroSkin()、ACH_CHAINS。
+ * 存檔放在 state.explore，跟主程式一起儲存。
+ */
+(function () {
+  'use strict';
+
+  /* ══════════ 設定區：名稱與數值都在這裡改 ══════════ */
+  const CFG = {
+    areaCount: 10,
+    areaName: n => `第${n}區`,
+    monsterName: (area, i) => `怪物${i + 1}`,
+    bossName: area => `王${area}`,
+    defaultHeroName: '主角',
+
+    hero: { hp: 100, atk: 10, def: 5, spd: 10 },
+    perPoint: { hp: 10, atk: 1, def: 1, spd: 1 },
+    spdCap: 100,
+    pointsPerLevel: 5,
+    expToNext: level => 50 * level,
+
+    monster: { hp: 30, atk: 8, def: 4, spd: 8 }, // 第 1 區
+    growth: 1.5,                                  // 每區血、攻、防倍率
+    boss: { hp: 5, atk: 1.5, def: 1.5 },          // 王＝同區小怪的倍數
+    exp: 15, expGrowth: 1.4,                      // 第 1 區小怪經驗、每區倍率
+    bossExpMul: area => 10 + area,
+
+    attackInterval: spd => 30 / spd,              // 秒
+    countRate: [[1, 0.53], [2, 0.43], [3, 0.04]], // 小怪隻數機率
+    exploreGain: [3, 10],                         // 每隻小怪 +0.3%～1%（單位 0.1%）
+
+    drop: {
+      stone: 1, runeChance: 0.1, gemChance: 0.1,
+      bossStone: 20, bossGem: 50, bossRune: area => 10 + 10 * area,
+    },
+    achGem: area => 60 + 40 * area,
+
+    cave: {
+      baseRegen: 5, regenPerLv: 1, statPerLv: 0.1,
+      cost: n => ({ stone: 20 * n, rune: 15 * n, wood: 10 * n, steel: 5 * n, gem: 200 + 10 * n }), // n＝要升到的等級
+    },
+    worker: { max: 10, cost: n => 100 * n, cycle: 10, wood: 2, steel: 1 },
+
+    moveTime: 0.4, winTime: 0.6,
+    bgm: { fight: ['BGM-explore.mp3', 'BGM-battle.mp3'], boss: ['BGM-boss.mp3', 'BGM-demon.mp3'], cave: ['BGM-cave.mp3', 'BGM-explore.mp3', 'BGM-battle.mp3'] },
+  };
+  const RES_NAME = { stone: '靈石', rune: '符文', wood: '靈材', steel: '鋼鐵', gem: '鑽石' };
+  const STAT_NAME = { hp: '生命', atk: '攻擊', def: '防禦', spd: '速度' };
+  const STATS = Object.keys(STAT_NAME);
+
+  /* ══════════ 存檔 ══════════ */
+  const num = (v, d) => (Number.isFinite(v) && v >= 0 ? v : d);
+  const checked = new WeakSet();
+  function data() {
+    let e = state.explore;
+    if (e && checked.has(e)) return e;
+    e = state.explore = Object.assign({ level: 1, exp: 0, auto: false, name: CFG.defaultHeroName, area: 1, unlocked: 1, cave: 0, gather: 0, retreat: null }, e);
+    e.alloc = Object.assign({ hp: 0, atk: 0, def: 0, spd: 0 }, e.alloc);
+    e.res = Object.assign({ stone: 0, rune: 0, wood: 0, steel: 0 }, e.res);
+    e.workers = Object.assign({ wood: 0, steel: 0 }, e.workers);
+    e.areas = Array.isArray(e.areas) ? e.areas : [];
+    for (let i = 0; i < CFG.areaCount; i++) e.areas[i] = Object.assign({ p: 0, boss: false }, e.areas[i]); // p：探索度（0～1000＝0%～100%）
+    e.level = Math.max(1, Math.round(num(e.level, 1)));
+    e.unlocked = Math.min(CFG.areaCount, Math.max(1, Math.round(num(e.unlocked, 1))));
+    e.area = Math.min(e.unlocked, Math.max(1, Math.round(num(e.area, 1))));
+    checked.add(e);
+    return e;
+  }
+
+  /* ══════════ 能力值 ══════════ */
+  const totalPoints = () => CFG.pointsPerLevel * (data().level - 1) + Math.max(0, Math.round(state.ach.points || 0));
+  const spentPoints = () => STATS.reduce((t, k) => t + data().alloc[k], 0);
+  const freePoints = () => totalPoints() - spentPoints();
+  const spdMaxPoints = () => Math.ceil((CFG.spdCap - CFG.hero.spd) / CFG.perPoint.spd);
+  function heroStats() {
+    const e = data(), m = 1 + CFG.cave.statPerLv * e.cave;
+    const raw = k => CFG.hero[k] + CFG.perPoint[k] * e.alloc[k];
+    return {
+      hp: Math.round(raw('hp') * m), atk: Math.round(raw('atk') * m), def: Math.round(raw('def') * m),
+      spd: Math.min(CFG.spdCap, raw('spd')),
+    };
+  }
+  const regen = () => CFG.cave.baseRegen + CFG.cave.regenPerLv * data().cave;
+  function addPoint(k, n) {
+    const e = data();
+    n = Math.min(n, freePoints());
+    if (k === 'spd') n = Math.min(n, spdMaxPoints() - e.alloc.spd);
+    if (n <= 0) return false;
+    e.alloc[k] += n;
+    return true;
+  }
+  // 自動分配：每次把 1 點加到目前投入最少的能力
+  function autoAllocate() {
+    const e = data();
+    let changed = false;
+    while (freePoints() > 0) {
+      const k = STATS.filter(s => s !== 'spd' || e.alloc.spd < spdMaxPoints()).sort((a, b) => e.alloc[a] - e.alloc[b])[0];
+      if (!addPoint(k, 1)) break;
+      changed = true;
+    }
+    return changed;
+  }
+
+  function monsterStats(area, isBoss) {
+    const g = Math.pow(CFG.growth, area - 1);
+    const s = {};
+    ['hp', 'atk', 'def'].forEach(k => { s[k] = Math.round(Math.round(CFG.monster[k] * g) * (isBoss ? CFG.boss[k] : 1)); });
+    const spd = CFG.monster.spd + (area - 1);
+    s.spd = Math.min(CFG.spdCap, isBoss ? spd + area : spd);
+    const exp = Math.round(CFG.exp * Math.pow(CFG.expGrowth, area - 1));
+    s.exp = isBoss ? exp * CFG.bossExpMul(area) : exp;
+    return s;
+  }
+  const damage = (atk, def) => Math.max(1, atk - def);
+
+  /* ══════════ 執行中的狀態（不存檔） ══════════ */
+  const rt = { running: false, phase: 'idle', t: 0, hp: null, foes: [], target: 0, heroCd: 0, boss: false, fightId: 0, log: '在洞府休息中' };
+
+  const log = msg => { rt.log = msg; };
+  function setPhase(p, t) { rt.phase = p; rt.t = t || 0; }
+
+  function start() {
+    if (rt.running) return;
+    rt.running = true;
+    setPhase('rest');
+    log('準備出發');
+    render();
+  }
+  function stop() {
+    if (!rt.running) return;
+    rt.running = false;
+    rt.foes = []; rt.fightId++;
+    setPhase('idle');
+    log('返回洞府');
+    save();
+    render();
+  }
+
+  function spawn() {
+    const e = data(), a = e.areas[e.area - 1];
+    const boss = !a.boss && (a.p >= 1000 || (a.p >= 800 && Math.random() < (a.p / 10 - 70) / 100));
+    let count = 1;
+    if (!boss) {
+      let r = Math.random();
+      for (const [n, rate] of CFG.countRate) { count = n; if ((r -= rate) < 0) break; }
+    }
+    rt.boss = boss;
+    rt.foes = [];
+    for (let i = 0; i < count; i++) {
+      const s = monsterStats(e.area, boss);
+      rt.foes.push(Object.assign(s, { name: boss ? CFG.bossName(e.area) : CFG.monsterName(e.area, i), max: s.hp, cd: CFG.attackInterval(s.spd) }));
+    }
+    rt.target = 0;
+    rt.heroCd = CFG.attackInterval(heroStats().spd);
+    rt.fightId++;
+    log(boss ? `${CFG.bossName(e.area)} 出現了！` : `遇到 ${count} 隻怪物`);
+  }
+
+  function onKill(f) {
+    const e = data(), n = e.area, a = e.areas[n - 1], before = a.p;
+    let gem = 0;
+    if (rt.boss) {
+      a.boss = true;
+      a.p = Math.min(1000, a.p + 10);
+      e.res.stone += CFG.drop.bossStone;
+      e.res.rune += CFG.drop.bossRune(n);
+      gem = CFG.drop.bossGem;
+      log(`打敗 ${f.name}！靈石+${CFG.drop.bossStone}　符文+${CFG.drop.bossRune(n)}　💎+${gem}`);
+      toast(`🧭 打敗 ${f.name}！`);
+    } else {
+      const [lo, hi] = CFG.exploreGain;
+      a.p = Math.min(1000, a.p + lo + Math.floor(Math.random() * (hi - lo + 1)));
+      e.res.stone += CFG.drop.stone;
+      const rune = Math.random() < CFG.drop.runeChance ? 1 : 0;
+      e.res.rune += rune;
+      if (Math.random() < CFG.drop.gemChance) gem = 1;
+      log(`擊倒 ${f.name}　經驗+${f.exp}　靈石+${CFG.drop.stone}${rune ? '　符文+1' : ''}${gem ? '　💎+1' : ''}`);
+    }
+    e.exp += f.exp;
+    let up = 0;
+    while (e.exp >= CFG.expToNext(e.level)) { e.exp -= CFG.expToNext(e.level); e.level++; up++; }
+    if (up) toast(`🧭 探索等級提升到 Lv.${e.level}（能力值 +${up * CFG.pointsPerLevel}）`);
+    if (e.auto) autoAllocate();
+    if (gem) { state.gem += gem; }
+    save();
+    if (gem) syncUI();
+    if (before < 1000 && a.p >= 1000) syncAchDot();
+  }
+
+  // 一場打完（勝利）後，決定下一場去哪一區
+  function afterWin() {
+    const e = data();
+    if (rt.boss && e.area === e.unlocked && e.unlocked < CFG.areaCount) {
+      e.unlocked++;
+      e.area = e.unlocked;
+      e.retreat = null;
+      toast(`🧭 開放 ${CFG.areaName(e.unlocked)}！`);
+    } else if (e.retreat && e.level > e.retreat.level) {
+      e.area = Math.min(e.unlocked, e.retreat.area);
+      e.retreat = null;
+      log(`升級了，回到 ${CFG.areaName(e.area)}`);
+    }
+    save();
+  }
+  // 打輸：回洞府，改去上一區練到升 1 級
+  function onDefeat() {
+    const e = data();
+    if (e.area > 1) {
+      e.retreat = { area: e.retreat ? e.retreat.area : e.area, level: e.level };
+      e.area--;
+      log(`戰敗！恢復後到 ${CFG.areaName(e.area)} 練到升級`);
+    } else {
+      log('戰敗！回洞府恢復');
+    }
+    save();
+  }
+
+  /* ══════════ 主迴圈 ══════════ */
+  function fight(dt) {
+    const hs = heroStats();
+    let left = dt;
+    while (left > 1e-9) {
+      const alive = rt.foes.filter(f => f.hp > 0);
+      const step = Math.min(left, Math.max(0, rt.heroCd), ...alive.map(f => Math.max(0, f.cd)));
+      left -= step;
+      rt.heroCd -= step;
+      alive.forEach(f => { f.cd -= step; });
+      if (rt.heroCd <= 1e-9) { // 同時出手時主角先打
+        if (!rt.foes[rt.target] || rt.foes[rt.target].hp <= 0) rt.target = rt.foes.findIndex(f => f.hp > 0);
+        const f = rt.foes[rt.target];
+        const d = damage(hs.atk, f.def);
+        f.hp = Math.max(0, f.hp - d);
+        rt.heroCd += CFG.attackInterval(hs.spd);
+        fx('hero', rt.target, d);
+        if (f.hp <= 0) {
+          onKill(f);
+          if (!rt.foes.some(x => x.hp > 0)) { setPhase('win', CFG.winTime); return; }
+        }
+      }
+      for (let i = 0; i < rt.foes.length; i++) {
+        const f = rt.foes[i];
+        if (f.hp <= 0 || f.cd > 1e-9) continue;
+        const d = damage(f.atk, hs.def);
+        rt.hp = Math.max(0, rt.hp - d);
+        f.cd += CFG.attackInterval(f.spd);
+        fx(i, 'hero', d);
+        if (rt.hp <= 0) { onDefeat(); setPhase('back', CFG.moveTime); return; }
+      }
+    }
+  }
+
+  function gather(dt) {
+    const e = data(), w = e.workers;
+    if (!w.wood && !w.steel) { e.gather = 0; return; }
+    e.gather += dt;
+    let got = false;
+    while (e.gather >= CFG.worker.cycle) {
+      e.gather -= CFG.worker.cycle;
+      e.res.wood += w.wood * CFG.worker.wood;
+      e.res.steel += w.steel * CFG.worker.steel;
+      got = true;
+    }
+    if (got) save();
+  }
+
+  function tick(dt) {
+    const e = data(), hs = heroStats();
+    if (e.auto && autoAllocate()) save();
+    if (rt.hp == null) rt.hp = hs.hp;
+    rt.hp = Math.min(rt.hp, hs.hp);
+    if (rt.phase === 'rest' || rt.phase === 'idle') rt.hp = Math.min(hs.hp, rt.hp + regen() * dt);
+    if (!rt.running) return;
+    gather(dt); // 只有探索進行中才採集
+    rt.t -= dt;
+    switch (rt.phase) {
+      case 'rest':
+        if (rt.hp >= hs.hp) { setPhase('go', CFG.moveTime); log(`前往 ${CFG.areaName(e.area)}`); }
+        break;
+      case 'go':
+        if (rt.t <= 0) { spawn(); setPhase('fight'); }
+        break;
+      case 'fight':
+        fight(dt);
+        break;
+      case 'win':
+        if (rt.t <= 0) { afterWin(); rt.foes = []; rt.fightId++; setPhase('back', CFG.moveTime); }
+        break;
+      case 'back':
+        if (rt.t <= 0) { rt.foes = []; rt.fightId++; setPhase('rest'); }
+        break;
+    }
+  }
+
+  let last = performance.now();
+  setInterval(() => {
+    const now = performance.now();
+    const dt = Math.min(1.5, (now - last) / 1000); // 不補算：背景被暫停的時間直接略過
+    last = now;
+    tick(dt);
+    render();
+  }, 100);
+
+  /* ══════════ 畫面 ══════════ */
+  const css = document.createElement('style');
+  css.textContent = `
+  #trialNew{--tc:#10b981;--tc2:#6ee7b7}
+  #explorePanel.hidden{display:none}
+  #explorePanel .ex-head{display:flex;align-items:center;gap:6px;margin-bottom:6px}
+  #explorePanel button{font-family:inherit;cursor:pointer}
+  #explorePanel .ex-mini{border:1px solid var(--stoneline);background:rgba(0,0,0,.35);color:var(--bone);border-radius:8px;padding:6px 10px;font-size:12px;font-weight:800}
+  #explorePanel .ex-mini:disabled{opacity:.35;cursor:default}
+  #explorePanel .ex-mini.on{background:linear-gradient(180deg,#6ee7b7,#10b981);color:#052e1f}
+  #exAreaName{flex:1;text-align:center;font-weight:900;font-size:15px}
+  #exPct{font-size:11px;color:var(--bone-dim);text-align:right;margin-bottom:6px}
+  #exPctBar{height:6px;border-radius:99px;background:rgba(0,0,0,.4);overflow:hidden;margin-bottom:3px}
+  #exPctBar b{display:block;height:100%;background:linear-gradient(90deg,#6ee7b7,#10b981)}
+  #exArena{position:relative;height:300px;border-radius:14px;overflow:hidden;border:1px solid var(--stoneline);background:radial-gradient(120% 100% at 50% 100%,#1f3a34,#140d1a 70%)}
+  .ex-unit{position:absolute;width:42%;transition:left .35s,top .35s;transform:translate(-50%,-50%)}
+  .ex-inner{border-radius:9px;background:rgba(255,255,255,.09);border:1px solid var(--stoneline);padding:5px 5px 3px;position:relative}
+  .ex-unit.target .ex-inner{border-color:#ffd046}
+  .ex-unit.dead{opacity:.25;filter:grayscale(1)}
+  .ex-face{display:flex;align-items:center;justify-content:center;height:42px;border-radius:7px;background:#4472c4;color:#fff;font-weight:800;font-size:14px}
+  .ex-hero .ex-face{height:96px;background:rgba(68,114,196,.35);font-size:40px}
+  .ex-hero .ex-face img{max-height:100%;max-width:100%}
+  .ex-boss{width:50%}.ex-boss .ex-face{height:80px;background:#7c2d92;font-size:20px}
+  .ex-name{display:block;width:100%;background:none;border:0;color:var(--bone);font-weight:900;font-size:12px;padding:1px 0 3px}
+  input.ex-name{background:#fff;color:#111;border-radius:5px;text-align:center}
+  .ex-bar{height:9px;margin-top:4px;background:rgba(255,255,255,.18);border-radius:3px;overflow:hidden}
+  .ex-bar b{display:block;height:100%;transition:clip-path .25s;background:linear-gradient(90deg,#ffc000,#ff1000)}
+  .ex-hero .ex-bar b{background:linear-gradient(90deg,#92d050,#00b050)}
+  .ex-hp{font-size:10px;font-weight:800;text-align:right;font-variant-numeric:tabular-nums}
+  .ex-lunge-r .ex-inner{animation:exLungeR .25s}.ex-lunge-l .ex-inner{animation:exLungeL .25s}
+  .ex-hit .ex-inner{animation:exShake .3s}
+  .ex-slash{position:absolute;left:50%;top:50%;width:6px;height:130%;border-radius:6px;background:#ff1f1f;box-shadow:0 0 8px #ff6b6b;pointer-events:none;animation:exSlash .35s forwards}
+  .ex-dmg{position:absolute;left:50%;top:0;font-weight:900;font-size:18px;color:#ffe066;text-shadow:0 1px 3px #000;pointer-events:none;animation:exDmg .7s forwards}
+  @keyframes exLungeR{50%{transform:translateX(16px)}}
+  @keyframes exLungeL{50%{transform:translateX(-16px)}}
+  @keyframes exShake{25%{transform:translateX(-5px)}50%{transform:translateX(5px)}75%{transform:translateX(-3px)}}
+  @keyframes exSlash{0%{transform:translate(-50%,-50%) rotate(35deg) scaleY(0)}45%{transform:translate(-50%,-50%) rotate(35deg) scaleY(1)}100%{transform:translate(-50%,-50%) rotate(35deg) scaleY(1);opacity:0}}
+  @keyframes exDmg{from{transform:translate(-50%,0)}to{transform:translate(-50%,-26px);opacity:0}}
+  #exLog{font-size:11px;color:var(--bone-dim);text-align:center;min-height:16px;margin:6px 0}
+  #exRes{display:flex;justify-content:space-between;font-size:12px;font-weight:800;background:rgba(0,0,0,.3);border-radius:9px;padding:6px 10px;margin:8px 0}
+  #exTabs{display:flex;gap:6px;margin-bottom:8px}#exTabs button{flex:1}
+  #exBody{font-size:12px;line-height:1.7}
+  .ex-row{display:flex;align-items:center;gap:6px;padding:5px 0;border-bottom:1px dashed var(--stoneline)}
+  .ex-row>span:first-child{flex:1}
+  .ex-gbar{height:10px;border-radius:99px;background:rgba(0,0,0,.45);overflow:hidden;margin:6px 0}
+  .ex-gbar b{display:block;height:100%;background:linear-gradient(90deg,#bff0ff,#5fd8ff)}
+  .ex-note{font-size:11px;color:var(--bone-dim)}
+  .ex-lack{color:#fda4c0}
+  `;
+  document.head.appendChild(css);
+
+  const card = document.getElementById('trialNew');
+  card.classList.remove('locked');
+  card.innerHTML = `
+    <header class="tcHead">
+      <span class="tcIcon">🧭</span>
+      <div class="tcTitle"><b>探索模式</b><small>自動探索・打造洞府</small></div>
+      <div class="tcBadge" id="tcExBest"></div>
+    </header>
+    <div class="tcBody"><div class="tcBig"><small>目前區域</small><b id="tcExArea"></b><em id="tcExSub"></em></div></div>
+    <div class="tcActions">
+      <button type="button" class="btn" id="exEnter">進入</button>
+      <button type="button" class="btn ghost" id="exQuick"></button>
+    </div>`;
+
+  const panel = document.createElement('div');
+  panel.id = 'explorePanel';
+  panel.className = 'pad hidden';
+  panel.innerHTML = `
+    <div class="ex-head">
+      <button type="button" class="ex-mini" id="exBack">← 試煉</button>
+      <button type="button" class="ex-mini" id="exPrev">◀</button>
+      <div id="exAreaName"></div>
+      <button type="button" class="ex-mini" id="exNext">▶</button>
+      <button type="button" class="ex-mini" id="exRun"></button>
+    </div>
+    <div id="exPctBar"><b></b></div><div id="exPct"></div>
+    <div id="exArena"></div>
+    <div id="exLog"></div>
+    <div id="exRes"></div>
+    <div id="exTabs">
+      <button type="button" class="ex-mini" data-t="stat">能力</button>
+      <button type="button" class="ex-mini" data-t="cave">洞府</button>
+      <button type="button" class="ex-mini" data-t="gather">採集</button>
+    </div>
+    <div id="exBody"></div>`;
+  document.getElementById('levelSelectPanel').after(panel);
+  const $ = id => document.getElementById(id);
+  const arena = $('exArena');
+
+  const viewOpen = () => !panel.classList.contains('hidden');
+  const visible = () => viewOpen() && $('screen-battle').classList.contains('on');
+  function open() {
+    $('levelSelectPanel').classList.add('hidden');
+    panel.classList.remove('hidden');
+    builtFight = -1; bodySig = '';
+    render();
+  }
+  function close() { panel.classList.add('hidden'); $('levelSelectPanel').classList.remove('hidden'); render(); }
+  function hide() { panel.classList.add('hidden'); }
+
+  function goArea(n) {
+    const e = data();
+    if (n < 1 || n > e.unlocked || n === e.area) return;
+    e.area = n;
+    e.retreat = null;
+    if (rt.running && rt.phase !== 'rest') { rt.foes = []; rt.fightId++; setPhase('back', CFG.moveTime); }
+    log(`改到 ${CFG.areaName(n)}`);
+    save();
+    render();
+  }
+
+  $('exEnter').onclick = open;
+  $('exQuick').onclick = () => (rt.running ? stop() : start());
+  $('exBack').onclick = close;
+  $('exRun').onclick = () => (rt.running ? stop() : start());
+  $('exPrev').onclick = () => goArea(data().area - 1);
+  $('exNext').onclick = () => goArea(data().area + 1);
+
+  /* ── 戰場 ── */
+  let builtFight = -1, units = {}, moveClock = 0;
+  const nameWidth = s => [...s].reduce((t, c) => t + (c.charCodeAt(0) < 128 ? 1 : 2), 0);
+  function clipName(s) { // 最多 5 個中文字或 10 個英文字母
+    let out = '';
+    for (const c of s.trim()) { if (nameWidth(out + c) > 10) break; out += c; }
+    return out;
+  }
+  function editName(btn) {
+    const input = document.createElement('input');
+    input.className = 'ex-name';
+    input.value = data().name;
+    let done = false;
+    const finish = ok => {
+      if (done) return;
+      done = true;
+      const v = ok ? clipName(input.value) : '';
+      if (v) { data().name = v; save(); }
+      btn.textContent = data().name;
+      input.replaceWith(btn);
+    };
+    input.onblur = () => finish(true);
+    input.onkeydown = ev => { if (ev.key === 'Enter' && !ev.isComposing) finish(true); if (ev.key === 'Escape') finish(false); };
+    btn.replaceWith(input);
+    input.focus(); input.select();
+  }
+
+  function makeUnit(cls, faceText) {
+    const u = document.createElement('div');
+    u.className = 'ex-unit ' + cls;
+    u.innerHTML = '<div class="ex-inner"><div class="ex-face"></div><div class="ex-bar"><b></b></div><div class="ex-hp"></div></div>';
+    u.querySelector('.ex-face').textContent = faceText;
+    arena.appendChild(u);
+    return u;
+  }
+  function buildArena() {
+    builtFight = rt.fightId;
+    arena.innerHTML = '';
+    const hero = makeUnit('ex-hero', '🧙');
+    const skin = currentHeroSkin();
+    if (skin.ready()) {
+      const img = document.createElement('img');
+      img.src = skin.img().src; img.alt = '';
+      hero.querySelector('.ex-face').replaceChildren(img);
+    }
+    const nameBtn = document.createElement('button');
+    nameBtn.type = 'button'; nameBtn.className = 'ex-name'; nameBtn.title = '點一下改名';
+    nameBtn.textContent = data().name;
+    nameBtn.onclick = () => editName(nameBtn);
+    hero.querySelector('.ex-inner').prepend(nameBtn);
+    units = { hero, foes: rt.foes.map((f, i) => {
+      const u = makeUnit(rt.boss ? 'ex-boss' : '', f.name);
+      u.onclick = () => { if (f.hp > 0) { rt.target = i; render(); } };
+      return u;
+    }) };
+    moveClock = 0;
+    moveUnits();
+  }
+  // 雙方相對位置隨戰鬥些微移動
+  function moveUnits() {
+    const inFight = rt.phase === 'fight';
+    const j = a => (inFight ? (Math.random() * 2 - 1) * a : 0);
+    const heroX = rt.phase === 'go' || rt.phase === 'fight' || rt.phase === 'win' ? 26 : 23;
+    units.hero.style.left = heroX + j(2) + '%';
+    units.hero.style.top = 50 + j(6) + '%';
+    const ys = [[50], [28, 73], [18, 50, 82]][units.foes.length - 1] || [];
+    units.foes.forEach((u, i) => {
+      u.style.left = 73 + (units.foes.length > 1 ? (i % 2 ? -5 : 3) : 0) + j(3) + '%';
+      u.style.top = ys[i] + j(3) + '%';
+    });
+  }
+  function setHp(u, hp, max) {
+    u.querySelector('.ex-bar b').style.clipPath = `inset(0 ${100 - Math.max(0, hp / max * 100)}% 0 0)`;
+    u.querySelector('.ex-hp').textContent = `${Math.ceil(hp)}/${max}`;
+  }
+  function flash(el, cls) { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }
+  function fx(from, to, dmg) {
+    if (!visible() || document.hidden) return;
+    if (builtFight !== rt.fightId) buildArena();
+    const a = from === 'hero' ? units.hero : units.foes[from];
+    const b = to === 'hero' ? units.hero : units.foes[to];
+    if (!a || !b) return;
+    flash(a, from === 'hero' ? 'ex-lunge-r' : 'ex-lunge-l');
+    flash(b, 'ex-hit');
+    const inner = b.querySelector('.ex-inner');
+    [['ex-slash', ''], ['ex-dmg', '-' + dmg]].forEach(([cls, text]) => {
+      const n = document.createElement('span');
+      n.className = cls; n.textContent = text;
+      inner.appendChild(n);
+      setTimeout(() => n.remove(), 700);
+    });
+  }
+
+  /* ── 下方分頁 ── */
+  let tab = 'stat', bodySig = '';
+  panel.querySelectorAll('#exTabs button').forEach(b => { b.onclick = () => { tab = b.dataset.t; bodySig = ''; render(); }; });
+
+  const btn = (act, text, disabled, on) => `<button type="button" class="ex-mini${on ? ' on' : ''}" data-act="${act}"${disabled ? ' disabled' : ''}>${text}</button>`;
+  function bodyHtml() {
+    const e = data();
+    if (tab === 'stat') {
+      const hs = heroStats(), free = freePoints();
+      return `<div class="ex-row"><span><b>Lv.${e.level}</b>　經驗 ${e.exp}/${CFG.expToNext(e.level)}　<br>可分配能力值 <b>${free}</b></span>${btn('auto', e.auto ? '自動分配：開' : '自動分配：關', false, e.auto)}${btn('reset', '重置', !spentPoints())}</div>` +
+        STATS.map(k => {
+          const full = k === 'spd' && e.alloc.spd >= spdMaxPoints();
+          return `<div class="ex-row"><span>${STAT_NAME[k]} <b>${hs[k]}</b> <span class="ex-note">已投入 ${e.alloc[k]} 點${k === 'spd' ? `・每 ${CFG.attackInterval(hs.spd).toFixed(1)} 秒攻擊` : ''}</span></span>${btn('add:' + k + ':1', '+1', !free || full)}${btn('add:' + k + ':10', '+10', !free || full)}</div>`;
+        }).join('') +
+        `<div class="ex-note">能力值＝每升 1 級 +${CFG.pointsPerLevel}，加上成就點數（目前 ${Math.round(state.ach.points || 0)}）。</div>`;
+    }
+    if (tab === 'cave') {
+      const n = e.cave + 1, cost = CFG.cave.cost(n);
+      const have = k => (k === 'gem' ? state.gem : e.res[k]);
+      const enough = Object.keys(cost).every(k => have(k) >= cost[k]);
+      return `<div class="ex-row"><span><b>洞府 ${e.cave} 級</b><br>回復 ${regen()} 生命/秒　攻、防、生命 +${Math.round(e.cave * CFG.cave.statPerLv * 100)}%</span>${btn('cave', `升到 ${n} 級`, !enough)}</div>` +
+        Object.keys(cost).map(k => `<div class="ex-row"><span>${RES_NAME[k]}</span><span class="${have(k) >= cost[k] ? '' : 'ex-lack'}">${Math.floor(have(k))} / ${cost[k]}</span></div>`).join('');
+    }
+    const w = e.workers, total = w.wood + w.steel, W = CFG.worker;
+    const full = total >= W.max, price = W.cost(total + 1);
+    return `<div class="ex-row"><span><b>員工 ${total}/${W.max}</b></span>${btn('hire', full ? '已滿員' : `雇用（💎${price}）`, full || state.gem < price)}</div>` +
+      `<div class="ex-row"><span>靈材 ${w.wood} 人　<span class="ex-note">每 ${W.cycle} 秒 +${w.wood * W.wood}</span></span>${btn('move:wood', '從鋼鐵調 1 人', !w.steel)}</div>` +
+      `<div class="ex-row"><span>鋼鐵 ${w.steel} 人　<span class="ex-note">每 ${W.cycle} 秒 +${w.steel * W.steel}</span></span>${btn('move:steel', '從靈材調 1 人', !w.wood)}</div>` +
+      '<div class="ex-gbar"><b id="exGather"></b></div><div class="ex-note" id="exGatherText"></div>';
+  }
+  $('exBody').addEventListener('click', ev => {
+    const b = ev.target.closest('[data-act]');
+    if (!b || b.disabled) return;
+    const e = data(), [act, a, n] = b.dataset.act.split(':');
+    if (act === 'add') addPoint(a, Number(n));
+    if (act === 'auto') { e.auto = !e.auto; if (e.auto) autoAllocate(); }
+    if (act === 'reset') { e.auto = false; STATS.forEach(k => { e.alloc[k] = 0; }); }
+    if (act === 'cave') {
+      const cost = CFG.cave.cost(e.cave + 1);
+      if (state.gem < cost.gem || ['stone', 'rune', 'wood', 'steel'].some(k => e.res[k] < cost[k])) return;
+      ['stone', 'rune', 'wood', 'steel'].forEach(k => { e.res[k] -= cost[k]; });
+      state.gem -= cost.gem;
+      e.cave++;
+      toast(`🏔️ 洞府升到 ${e.cave} 級`);
+      syncUI();
+    }
+    if (act === 'hire') {
+      const total = e.workers.wood + e.workers.steel, price = CFG.worker.cost(total + 1);
+      if (total >= CFG.worker.max || state.gem < price) return;
+      state.gem -= price;
+      e.workers.wood++;
+      syncUI();
+    }
+    if (act === 'move') {
+      const other = a === 'wood' ? 'steel' : 'wood';
+      if (e.workers[other] > 0) { e.workers[other]--; e.workers[a]++; }
+    }
+    save();
+    render();
+  });
+
+  const setText = (id, t) => { const el = $(id); if (el.textContent !== t) el.textContent = t; };
+  function render() {
+    if (!$('screen-battle').classList.contains('on')) return;
+    const e = data(), a = e.areas[e.area - 1];
+    const pct = (a.p / 10).toFixed(1) + '%';
+    const status = rt.running ? '探索中' : '休息中';
+    // 試煉頁卡片
+    setText('tcExBest', `最高 ${CFG.areaName(e.unlocked)}`);
+    setText('tcExArea', CFG.areaName(e.area));
+    setText('tcExSub', `Lv.${e.level}・探索度 ${pct}・${status}`);
+    setText('exQuick', rt.running ? '返回洞府' : '出發');
+    if (!viewOpen()) return;
+
+    setText('exAreaName', CFG.areaName(e.area));
+    setText('exRun', rt.running ? '返回洞府' : '出發');
+    $('exRun').classList.toggle('on', !rt.running);
+    $('exPrev').disabled = e.area <= 1;
+    $('exNext').disabled = e.area >= e.unlocked;
+    $('exPctBar').firstElementChild.style.width = pct;
+    setText('exPct', `探索度 ${pct}・王${a.boss ? '已打敗' : a.p >= 1000 ? '即將出現' : a.p >= 800 ? '可能出現' : '尚未出現'}`);
+    setText('exLog', rt.log);
+    $('exRes').innerHTML = ['stone', 'rune', 'wood', 'steel'].map(k => `<span>${RES_NAME[k]} ${Math.floor(e.res[k])}</span>`).join('');
+
+    if (builtFight !== rt.fightId) buildArena();
+    moveClock++;
+    if (moveClock % 8 === 0 || rt.phase !== 'fight') moveUnits();
+    const hs = heroStats();
+    setHp(units.hero, rt.hp == null ? hs.hp : rt.hp, hs.hp);
+    units.foes.forEach((u, i) => {
+      const f = rt.foes[i];
+      if (!f) return;
+      setHp(u, f.hp, f.max);
+      u.classList.toggle('dead', f.hp <= 0);
+      u.classList.toggle('target', f.hp > 0 && i === rt.target);
+    });
+
+    panel.querySelectorAll('#exTabs button').forEach(b => b.classList.toggle('on', b.dataset.t === tab));
+    const html = bodyHtml();
+    if (html !== bodySig) { bodySig = html; $('exBody').innerHTML = html; }
+    if (tab === 'gather') {
+      const w = e.workers, has = w.wood + w.steel > 0;
+      $('exGather').style.width = (e.gather / CFG.worker.cycle * 100) + '%';
+      setText('exGatherText', !has ? '雇用員工後開始生產' : !rt.running ? '出發探索後才會生產' : `${Math.ceil(CFG.worker.cycle - e.gather)} 秒後獲得 靈材 ${w.wood * CFG.worker.wood}、鋼鐵 ${w.steel * CFG.worker.steel}`);
+    }
+  }
+
+  /* ══════════ 探索成就：放在「無盡深淵」下方 ══════════ */
+  const ACH_EXPLORE = [];
+  for (let n = 1; n <= CFG.areaCount; n++) {
+    const prog = () => Math.floor(data().areas[n - 1].p / 10);
+    ACH_EXPLORE.push({ id: 'explore_' + n, icon: '🧭', name: `${CFG.areaName(n)}探索度 100%`, gem: CFG.achGem(n), goal: 100, prog, test: () => prog() >= 100 });
+  }
+  ACH_EXPLORE.anyOrder = true; // 各區可以不照順序完成
+  ACH_CHAINS.splice(ACH_CHAINS.findIndex(c => c.key === 'abyss') + 1, 0, { key: 'explore', title: '探索成就', list: ACH_EXPLORE });
+
+  /* ══════════ 背景音樂：回傳這個畫面要播的曲目（找不到檔案就用後面的備用曲） ══════════ */
+  function bgm(failed) {
+    if (!visible()) return null;
+    const list = rt.phase === 'fight' || rt.phase === 'win' || rt.phase === 'go' ? (rt.boss && rt.phase !== 'go' ? CFG.bgm.boss : CFG.bgm.fight) : CFG.bgm.cave;
+    return list.find(f => !failed.has(f)) || null;
+  }
+
+  window.ExploreMode = { bgm, hide, viewOpen, open, close, start, stop, tick, CFG, rt, data, heroStats, monsterStats, freePoints };
+  syncAchDot();
+  render();
+})();

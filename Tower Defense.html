@@ -2149,7 +2149,7 @@ const BGM_FOLDER = './audio/';
 const BGM_ABYSS_QUIZ_VOLUME = 0.1; // 深淵答題時的音樂音量（拉桿設得更低時以拉桿為準）
 
 // 預設音量（1 = 100%）。族語錄音最高可放大到 3 = 300%
-const VOLUME_DEFAULT = { voice:1, tts:0.8, music:0.3 };
+const VOLUME_DEFAULT = { voice:1, tts:0.5, music:0.4 };
 const volumeCfg = { ...VOLUME_DEFAULT };
 Object.keys(volumeCfg).forEach(k=>{
   const v = parseFloat(localStorage.getItem('td_vol_' + k));
@@ -2214,6 +2214,7 @@ let bgmFile = null;               // 目前載入的曲目
 let shuffleQueue = [];            // 本輪還沒播的曲目
 let shuffleCurrent = null, shuffleTime = 0; // 離開隨機頁面時記住播到哪裡
 const bgmFailed = new Set();      // 找不到或讀取失敗的曲目
+const bgmPos = new Map();         // 各曲目離開時的播放位置（探索畫面換曲後接著播）
 
 function nextShuffleTrack(){
   const ok = BGM_SHUFFLE_LIST.filter(f=>!bgmFailed.has(f));
@@ -2235,6 +2236,8 @@ function desiredBgm(){
   if(document.hidden || !document.getElementById('bootOverlay').classList.contains('hidden')) return null;
   if(document.getElementById('screen-quiz').classList.contains('on')) return null;
   if(document.getElementById('screen-battle').classList.contains('on')){
+    const explore = window.ExploreMode && ExploreMode.bgm(bgmFailed); // 探索畫面的曲目
+    if(explore) return explore;
     if(!run.active) return BGM_TRIAL;
     return run.mode === 'abyss' ? BGM_ABYSS : BGM_MAIN;
   }
@@ -2253,9 +2256,11 @@ function updateBgm(){
   if(file !== bgmFile && bgmFile && bgmFile === shuffleCurrent) shuffleTime = bgmEl.currentTime || 0;
   if(!file || bgmFailed.has(file) || volumeCfg.music === 0){ if(!bgmEl.paused) bgmEl.pause(); return; }
   if(file !== bgmFile){
+    if(bgmFile) bgmPos.set(bgmFile, bgmEl.currentTime || 0);
     bgmFile = file;
     bgmEl.src = BGM_FOLDER + file;
-    if(isShuffle && shuffleTime) bgmEl.currentTime = shuffleTime;
+    const resume = isShuffle ? shuffleTime : (window.ExploreMode && ExploreMode.viewOpen() ? bgmPos.get(file) : 0);
+    if(resume) bgmEl.currentTime = resume;
   }
   bgmEl.loop = !isShuffle;
   const inAbyssQuiz = want === BGM_ABYSS && document.getElementById('abyssQuiz').classList.contains('on');
@@ -3140,6 +3145,7 @@ function waveSpeedMulFor(w){
 
 /* ── 選關畫面 ⇄ 戰鬥畫面 切換 ──────────────────── */
 function openLevelSelect(){
+  if(window.ExploreMode) ExploreMode.hide();
   document.getElementById('overlay').classList.remove('on');
   document.getElementById('levelSelectPanel').classList.remove('hidden');
   document.getElementById('stage').classList.add('hidden');
@@ -3147,6 +3153,7 @@ function openLevelSelect(){
   applyMode();
 }
 function openStage(){
+  if(window.ExploreMode) ExploreMode.hide();
   document.getElementById('levelSelectPanel').classList.add('hidden');
   document.getElementById('stage').classList.remove('hidden');
 }
@@ -6521,7 +6528,7 @@ const achOpen = {};   // 各成就鏈是否展開已領取的成就（只存在�
 
 function repAvail(r){ return Math.max(0, Math.floor(r.prog() / r.step) - (state.ach.rep[r.key] || 0)); }
 function achIsDone(a){ return !!(state.ach.done[a.id] || a.test()); }
-function achVisible(list, i){ return i === 0 || achIsDone(list[i-1]); }
+function achVisible(list, i){ return i === 0 || achIsDone(list[i-1]) || (!!list.anyOrder && achIsDone(list[i])); }
 // 金錢是「持有」不是累計，達成當下就記錄起來（之後花掉也算完成）
 function latchAchievements(){
   let changed = false;
@@ -7197,5 +7204,6 @@ function finishBoot(){
 requestAnimationFrame(loop);
 boot();
 </script>
+<script src="./explore-mode.js"></script>
 </body>
 </html>
