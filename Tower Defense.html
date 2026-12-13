@@ -6784,6 +6784,39 @@ function admAddGem(amount){
   toast(`鑽石 ${amount>0?'+':''}${amount}`);
 }
 
+// ── 主線進度／深淵最高波數 ──
+const ADM_ABYSS_MAX = 10000;   // 與深淵成就的最高目標一致
+// 設定「目前解鎖到第幾關」：之前的關卡視為已過關，這一關（含）以後視為未過關
+function admSetLevel(lv){
+  lv = Math.round(Number(lv));
+  if(!Number.isFinite(lv)) return;
+  lv = Math.max(1, Math.min(LEVEL_COUNT, lv));
+  for(let i=1; i<lv; i++){
+    const rec = state.levelRecords[i] || (state.levelRecords[i] = { cleared:false, bestWave:0, bestKills:0 });
+    rec.cleared = true;
+    rec.bestWave = Math.max(fin(rec.bestWave, 0), WAVES_PER_LEVEL);
+  }
+  Object.keys(state.levelRecords).forEach(k=>{ if(Number(k) >= lv) state.levelRecords[k].cleared = false; });
+  state.unlockedLevel = lv;
+  checkWhirlwindUnlock(); checkEarthwallUnlock(); checkBeamUnlock(); // 補發達到門檻的技能
+  selectedLevel = null; // 選關畫面跳到新的進度
+  admRefreshProgress();
+  toast(`主線已設定為解鎖到第 ${lv} 關`);
+}
+function admSetAbyssBest(wave){
+  wave = Math.round(Number(wave));
+  if(!Number.isFinite(wave)) return;
+  wave = Math.max(0, Math.min(ADM_ABYSS_MAX, wave));
+  state.abyss.bestWave = wave;
+  state.abyss.startCustom = false;
+  state.abyss.startWave = abyssMaxStart();
+  admRefreshProgress();
+  toast(`深淵最高波數已設定為 ${wave}`);
+}
+function admRefreshProgress(){
+  save(); syncUI(); renderLevelSelect(); renderSkills(); renderRelics(); syncAchDot(); admRender();
+}
+
 // ── 答題數控制 ──
 // A. 只增減「累計答對」，不動連勝、鑽石與答題階層
 function admAddCorrect(delta){
@@ -6948,6 +6981,28 @@ function admRender(){
     <div class="adm-actionrow">
       <button class="btn mana sm" onclick="admAddGem(5000)">⚡ 快捷 +5000</button>
     </div>
+  </div>`;
+
+  const stepRow = (fn, id, cur, steps) => `<div class="adm-row" style="margin-top:8px">
+      ${steps.map(d=>`<button class="adm-stepbtn" onclick="${fn}(${cur - d})">-${d}</button>`).reverse().join('')}
+      <input type="number" id="${id}" value="${cur}" style="text-align:center">
+      ${steps.map(d=>`<button class="adm-stepbtn" onclick="${fn}(${cur + d})">+${d}</button>`).join('')}
+    </div>
+    <div class="adm-actionrow">
+      <button class="btn ghost sm" onclick="${fn}(document.getElementById('${id}').value)">套用輸入的數字</button>
+    </div>`;
+
+  html += `<div class="adm-sec">
+    <h4>🗺️ 主線・最大關卡（1～${LEVEL_COUNT}）</h4>
+    <div class="adm-stat">目前解鎖到第 <b>${state.unlockedLevel}</b> 關</div>
+    ${stepRow('admSetLevel', 'admLevelInput', state.unlockedLevel, [1, 10])}
+    <div class="adm-stat" style="margin-top:6px;opacity:.75">※ 之前的關卡會視為已過關。調低關卡時，依過關數決定上限的神器，下次開啟遊戲可能跟著降級。</div>
+  </div>`;
+
+  html += `<div class="adm-sec">
+    <h4>🌀 無盡深淵・最大波數（0～${ADM_ABYSS_MAX}）</h4>
+    <div class="adm-stat">歷史最高 <b>${state.abyss.bestWave}</b> 波${abyssUnlocked() ? '' : `<br>深淵要解鎖到第 ${FAR_START_LEVEL} 關才會開放`}</div>
+    ${stepRow('admSetAbyssBest', 'admAbyssInput', state.abyss.bestWave, [10, 100])}
   </div>`;
 
   html += `<div class="adm-sec">
