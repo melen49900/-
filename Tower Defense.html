@@ -80,8 +80,13 @@ body{
   background:rgba(20,10,24,.97);backdrop-filter:blur(8px);
   border:1px solid var(--stoneline);border-radius:14px;
   padding:11px 12px;box-shadow:0 6px 20px rgba(0,0,0,.5);
-  width:210px;
+  width:240px;max-height:calc(100% - 70px);overflow-y:auto;
 }
+#ttsVoicePanel .tvp-vol{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:800;color:var(--bone);margin-bottom:6px}
+#ttsVoicePanel .tvp-vol span{flex:0 0 52px}
+#ttsVoicePanel .tvp-vol input{flex:1;min-width:0;accent-color:var(--gold)}
+#ttsVoicePanel .tvp-vol output{flex:0 0 34px;text-align:right;color:var(--bone-dim)}
+#ttsVoicePanel .tvp-sep{border-top:1px solid var(--stoneline);margin:9px 0}
 #ttsVoicePanel.hidden{display:none}
 #ttsVoicePanel .tvp-title{font-size:12px;font-weight:800;color:var(--gold);margin-bottom:7px}
 #ttsVoicePanel select{
@@ -608,11 +613,16 @@ p.sub{font-size:12px;color:var(--bone-dim);margin:0 0 14px;line-height:1.6}
     <div class="res gem"><span>💎</span><span id="uiGem">0</span></div>
     <div class="res gold"><span>💰</span><span id="uiGold">0</span></div>
     <div class="res stone"><span>🔮</span><span id="uiStone">0</span></div>
-    <button id="ttsVoiceBtn" onclick="toggleVoicePanel()" title="選擇朗讀語音">🗣️</button>
+    <button id="ttsVoiceBtn" onclick="toggleVoicePanel()" title="聲音設定">🗣️</button>
     <button id="admGateBtn" onclick="admOpenGate()" title="管理後台">⚙️</button>
   </div>
 
   <div id="ttsVoicePanel" class="hidden">
+    <div class="tvp-title">🔊 音量</div>
+    <label class="tvp-vol"><span>族語錄音</span><input type="range" id="vol-voice" min="0" max="300" step="5" oninput="setVolume('voice', this.value)"><output id="volOut-voice"></output></label>
+    <label class="tvp-vol"><span>朗讀 TTS</span><input type="range" id="vol-tts" min="0" max="100" step="5" oninput="setVolume('tts', this.value)"><output id="volOut-tts"></output></label>
+    <label class="tvp-vol"><span>背景音樂</span><input type="range" id="vol-music" min="0" max="100" step="5" oninput="setVolume('music', this.value)"><output id="volOut-music"></output></label>
+    <div class="tvp-sep"></div>
     <div class="tvp-title">🗣️ 選擇朗讀語音</div>
     <select id="ttsVoiceSelect" onchange="onVoiceSelected(this.value)"></select>
     <div class="tvp-btns">
@@ -2121,7 +2131,165 @@ function playIndigenousAudio(filename){
   // 已經存在裝置裡的音檔直接播（不用網路）；還沒存過的先用網路播，並順便存起來，下次就不用再抓
   const url = audioBlobUrls.get(src) || src;
   if(!audioBlobUrls.has(src)) downloadAudio(src);
-  try{ new Audio(url).play().catch(()=>{}); }catch(e){}
+  playVoiceClip(url);
+}
+
+/* ══════════════════════════════════════════
+   音量設定與背景音樂
+   ══════════════════════════════════════════ */
+// ▼ 要增加隨機播放的音樂：把檔案放進 audio 資料夾，再把檔名加到這個清單
+const BGM_SHUFFLE_LIST = [
+  'BGM-shop.mp3', 'BGM-gear.mp3', 'BGM-skill.mp3', 'BGM-game.mp3',
+  'BGM-draw.mp3', 'BGM-checkin.mp3', 'BGM-achieve.mp3',
+];
+const BGM_TRIAL = 'BGM-battle.mp3';  // 試煉頁（選關、出戰前、結算）
+const BGM_MAIN  = 'BGM-demon.mp3';   // 主線戰鬥中
+const BGM_ABYSS = 'BGM-alien.mp3';   // 無盡深淵戰鬥中
+const BGM_FOLDER = './audio/';
+const BGM_ABYSS_QUIZ_VOLUME = 0.1; // 深淵答題時的音樂音量（拉桿設得更低時以拉桿為準）
+
+// 預設音量（1 = 100%）。族語錄音最高可放大到 3 = 300%
+const VOLUME_DEFAULT = { voice:1, tts:0.5, music:0.4 };
+const volumeCfg = { ...VOLUME_DEFAULT };
+Object.keys(volumeCfg).forEach(k=>{
+  const v = parseFloat(localStorage.getItem('td_vol_' + k));
+  if(v >= 0 && v <= (k === 'voice' ? 3 : 1)) volumeCfg[k] = v;
+});
+
+let audioCtx = null;
+const gainNodes = new Map(); // audio 元件 → 音量節點
+
+// 只能在使用者點擊／按鍵後啟用（瀏覽器限制自動播放）
+function unlockAudio(){
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if(!AC) return;
+  try{
+    // 讓 iPhone 在靜音模式下仍能出聲（支援的版本才有作用）
+    if(navigator.audioSession) navigator.audioSession.type = 'playback';
+    if(!audioCtx) audioCtx = new AC();
+    if(audioCtx.state !== 'running') audioCtx.resume().catch(()=>{});
+  }catch(e){}
+}
+// 跨網域或直接開啟本機檔案時，經過 Web Audio 會變成無聲，這種情況只用元件本身的音量
+function canRoute(src){
+  if(/^(blob|data):/.test(src)) return true;
+  const u = new URL(src, location.href);
+  return /^https?:$/.test(u.protocol) && u.origin === location.origin;
+}
+function setElementVolume(el, src, value){
+  let g = gainNodes.get(el);
+  if(!g && audioCtx && audioCtx.state === 'running' && canRoute(src)){
+    try{
+      g = audioCtx.createGain();
+      const limiter = audioCtx.createDynamicsCompressor(); // 放大時防破音
+      limiter.threshold.value = -3; limiter.knee.value = 0; limiter.ratio.value = 20;
+      limiter.attack.value = 0.003;
+      audioCtx.createMediaElementSource(el).connect(g).connect(limiter).connect(audioCtx.destination);
+      gainNodes.set(el, g);
+    }catch(e){ g = null; }
+  }
+  if(g){ el.volume = 1; g.gain.value = value; }
+  else el.volume = Math.min(1, value);
+}
+
+/* ── 族語錄音 ── */
+const voiceEl = new Audio(); // 同網域音檔共用（可放大）
+let voicePlaying = null;
+function playVoiceClip(url){
+  try{
+    unlockAudio();
+    if(voicePlaying) voicePlaying.pause();
+    const el = canRoute(url) ? voiceEl : new Audio();
+    el.src = url;
+    voicePlaying = el;
+    setElementVolume(el, url, volumeCfg.voice);
+    el.play().catch(()=>{});
+  }catch(e){}
+}
+
+/* ── 背景音樂 ── */
+const bgmEl = new Audio();
+let bgmUnlocked = false;
+let bgmFile = null;               // 目前載入的曲目
+let shuffleQueue = [];            // 本輪還沒播的曲目
+let shuffleCurrent = null, shuffleTime = 0; // 離開隨機頁面時記住播到哪裡
+const bgmFailed = new Set();      // 找不到或讀取失敗的曲目
+
+function nextShuffleTrack(){
+  const ok = BGM_SHUFFLE_LIST.filter(f=>!bgmFailed.has(f));
+  if(!ok.length) return null;
+  shuffleQueue = shuffleQueue.filter(f=>!bgmFailed.has(f));
+  if(!shuffleQueue.length){
+    shuffleQueue = ok.slice();
+    for(let i=shuffleQueue.length-1; i>0; i--){
+      const j = Math.floor(Math.random()*(i+1));
+      [shuffleQueue[i], shuffleQueue[j]] = [shuffleQueue[j], shuffleQueue[i]];
+    }
+    // 換新一輪時，避免同一首連播
+    if(shuffleQueue.length > 1 && shuffleQueue[0] === shuffleCurrent) shuffleQueue.push(shuffleQueue.shift());
+  }
+  return shuffleQueue.shift();
+}
+// 依目前畫面決定該播什麼：null＝不播、'shuffle'＝隨機清單、其他＝指定曲目
+function desiredBgm(){
+  if(document.hidden || !document.getElementById('bootOverlay').classList.contains('hidden')) return null;
+  if(document.getElementById('screen-quiz').classList.contains('on')) return null;
+  if(document.getElementById('screen-battle').classList.contains('on')){
+    if(!run.active) return BGM_TRIAL;
+    return run.mode === 'abyss' ? BGM_ABYSS : BGM_MAIN;
+  }
+  return 'shuffle';
+}
+function updateBgm(){
+  if(!bgmUnlocked) return;
+  const want = desiredBgm();
+  const isShuffle = want === 'shuffle';
+  let file = want;
+  if(isShuffle){
+    if(!shuffleCurrent || bgmFailed.has(shuffleCurrent)){ shuffleCurrent = nextShuffleTrack(); shuffleTime = 0; }
+    file = shuffleCurrent;
+  }
+  // 離開隨機曲目時記下播放位置
+  if(file !== bgmFile && bgmFile && bgmFile === shuffleCurrent) shuffleTime = bgmEl.currentTime || 0;
+  if(!file || bgmFailed.has(file) || volumeCfg.music === 0){ if(!bgmEl.paused) bgmEl.pause(); return; }
+  if(file !== bgmFile){
+    bgmFile = file;
+    bgmEl.src = BGM_FOLDER + file;
+    if(isShuffle && shuffleTime) bgmEl.currentTime = shuffleTime;
+  }
+  bgmEl.loop = !isShuffle;
+  const inAbyssQuiz = want === BGM_ABYSS && document.getElementById('abyssQuiz').classList.contains('on');
+  setElementVolume(bgmEl, BGM_FOLDER + file, inAbyssQuiz ? Math.min(BGM_ABYSS_QUIZ_VOLUME, volumeCfg.music) : volumeCfg.music);
+  if(bgmEl.paused) bgmEl.play().catch(()=>{});
+}
+bgmEl.addEventListener('ended', ()=>{
+  shuffleCurrent = nextShuffleTrack(); shuffleTime = 0;
+  bgmFile = null; // 清單只有一首時也要能重新播放
+  updateBgm();
+});
+bgmEl.addEventListener('error', ()=>{ if(bgmFile){ bgmFailed.add(bgmFile); bgmFile = null; } });
+window.addEventListener('online', ()=>bgmFailed.clear());
+
+['click','touchend','keydown'].forEach(type=>document.addEventListener(type, ()=>{
+  unlockAudio(); bgmUnlocked = true; updateBgm();
+}));
+document.addEventListener('visibilitychange', updateBgm);
+setInterval(updateBgm, 250); // 戰鬥開始／結束、切換分頁時自動換曲
+
+/* ── 音量拉桿 ── */
+function syncVolumeSliders(){
+  Object.keys(volumeCfg).forEach(k=>{
+    const pct = Math.round(volumeCfg[k]*100);
+    document.getElementById('vol-' + k).value = pct;
+    document.getElementById('volOut-' + k).textContent = pct + '%';
+  });
+}
+function setVolume(key, pct){
+  volumeCfg[key] = Number(pct) / 100;
+  localStorage.setItem('td_vol_' + key, String(volumeCfg[key]));
+  document.getElementById('volOut-' + key).textContent = pct + '%';
+  if(key === 'voice' && voicePlaying) setElementVolume(voicePlaying, voicePlaying.src, volumeCfg.voice);
+  if(key === 'music') updateBgm();
 }
 
 /* ── 族語音檔離線快取 ──
@@ -2237,7 +2405,7 @@ function applyPronounceFix(text){
 function buildUtterance(text, lang){
   const isZh = typeof lang === 'string' && lang.toLowerCase().startsWith('zh');
   const u = new SpeechSynthesisUtterance(isZh ? applyPronounceFix(text) : text);
-  u.lang = lang; u.rate = speechCfg.rate; u.pitch = 1.1; u.volume = 1;
+  u.lang = lang; u.rate = speechCfg.rate; u.pitch = 1.1; u.volume = volumeCfg.tts;
   if(isZh){ const v = getSelectedVoice(); if(v) u.voice = v; }
   return u;
 }
@@ -2346,7 +2514,7 @@ function toggleVoicePanel(){
   if(!panel) return;
   const willShow = panel.classList.contains('hidden');
   panel.classList.toggle('hidden');
-  if(willShow) populateVoiceSelect();
+  if(willShow){ populateVoiceSelect(); syncVolumeSliders(); }
 }
 
 /* ══════════════════════════════════════════
