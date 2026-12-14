@@ -196,6 +196,12 @@
     return s;
   }
   const damage = (atk, def) => Math.max(1, atk - def);
+  // 神器「伏魔劍」：最終傷害＝神器總等級 × 伏魔劍等級 × 1%（固定數值；relicLv、relicTotalLevel 在主程式）
+  const finalDamage = () => (typeof relicLv === 'function' ? relicTotalLevel() * relicLv('fumo') / 100 : 0);
+  // 主角傷害：原本算法（爆擊＝攻擊×爆傷－防禦）＋最終傷害（不參與爆擊傷害乘算），合計後四捨五入
+  function heroDamage(hs, def, crit) {
+    return Math.round(damage(crit ? Math.round(hs.atk * hs.cdmg / 100) : hs.atk, def) + finalDamage());
+  }
 
   /* ══════════ 執行中的狀態（不存檔） ══════════ */
   const rt = { running: false, phase: 'idle', t: 0, hp: null, foes: [], target: 0, heroCd: 0, boss: false, fightId: 0, home: true, log: '在洞府休息中' };
@@ -326,8 +332,8 @@
       if (rt.heroCd <= 1e-9) { // 同時出手時主角先打
         if (!rt.foes[rt.target] || rt.foes[rt.target].hp <= 0) rt.target = rt.foes.findIndex(f => f.hp > 0);
         const f = rt.foes[rt.target];
-        const crit = Math.random() * 100 < hs.crit; // 爆擊：攻擊×爆傷－防禦
-        const d = damage(crit ? Math.round(hs.atk * hs.cdmg / 100) : hs.atk, f.def);
+        const crit = Math.random() * 100 < hs.crit;
+        const d = heroDamage(hs, f.def, crit);
         f.hp = Math.max(0, f.hp - d);
         rt.heroCd += CFG.attackInterval(hs.spd);
         fx('hero', rt.target, d, crit);

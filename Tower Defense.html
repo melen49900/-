@@ -1098,6 +1098,9 @@ const RELICS = [
     get max(){ return relicLv('leap') >= 10 ? 30 : 0; },
     desc:'增加無盡深淵模式跳關率，神器等級×1%',
     eff:lv=>`深淵跳關率+${lv}%` },
+  { key:'fumo',    icon:'⚔️', name:'伏魔劍',         max:100,
+    desc:'探索模式傷害增加：〈神器總等級〉× 神器等級 × 1%',
+    eff:lv=>`探索模式傷害+${relicTotalLevel()*lv/100}（神器總等級 ${relicTotalLevel()}）` },
   { key:'chaos',   icon:'🎁', name:'混沌魔盒',       max:Infinity, chaos:true,
     desc:'最大生命及攻擊力每神器等級皆額外增加1.8%',
     eff:lv=>`最大生命及攻擊力 ×${fmtX(Decimal.pow(1.018,lv))}` },
@@ -7259,6 +7262,6 @@ function finishBoot(){
 requestAnimationFrame(loop);
 boot();
 </script>
-<script src="./explore-mode.js?v=20261214"></script>
+<script src="./explore-mode.js?v=20261214d"></script>
 </body>
 </html>
