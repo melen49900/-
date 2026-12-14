@@ -194,7 +194,7 @@
   const damage = (atk, def) => Math.max(1, atk - def);
 
   /* ══════════ 執行中的狀態（不存檔） ══════════ */
-  const rt = { running: false, phase: 'idle', t: 0, hp: null, foes: [], target: 0, heroCd: 0, boss: false, fightId: 0, log: '在洞府休息中' };
+  const rt = { running: false, phase: 'idle', t: 0, hp: null, foes: [], target: 0, heroCd: 0, boss: false, fightId: 0, home: true, log: '在洞府休息中' };
 
   const log = msg => { rt.log = msg; };
   function setPhase(p, t) { rt.phase = p; rt.t = t || 0; }
@@ -202,6 +202,7 @@
   function start() {
     if (rt.running) return;
     rt.running = true;
+    rt.home = true;
     setPhase('rest');
     log('準備出發');
     render();
@@ -209,6 +210,7 @@
   function stop() {
     if (!rt.running) return;
     rt.running = false;
+    rt.home = true;
     rt.foes = []; rt.fightId++;
     setPhase('idle');
     log('返回洞府');
@@ -296,6 +298,7 @@
   // 打輸：回洞府，改去上一關練到升 1 級
   function onDefeat() {
     const e = data();
+    rt.home = true;
     if (e.area > 1) {
       e.retreat = { area: e.retreat ? e.retreat.area : e.area, level: e.level };
       e.area--;
@@ -384,7 +387,7 @@
     rt.t -= dt;
     switch (rt.phase) {
       case 'rest':
-        if (rt.hp >= hs.hp) { setPhase('go', CFG.moveTime); log(`前往 ${CFG.areaName(e.area)}`); }
+        if (rt.hp >= hs.hp) { rt.home = false; setPhase('go', CFG.moveTime); log(`前往 ${CFG.areaName(e.area)}`); }
         break;
       case 'go':
         if (rt.t <= 0) { spawn(); setPhase('fight'); }
@@ -809,7 +812,9 @@
   /* ══════════ 背景音樂：回傳這個畫面要播的曲目（找不到檔案就用後面的備用曲） ══════════ */
   function bgm(failed) {
     if (!visible()) return null;
-    const list = rt.phase === 'fight' || rt.phase === 'win' || rt.phase === 'go' ? (rt.boss && rt.phase !== 'go' ? CFG.bgm.boss : CFG.bgm.fight) : CFG.bgm.cave;
+    // 洞府曲只在還沒出發、戰敗返回時播；打贏回洞府休息的期間沿用一般戰鬥曲
+    const bossFight = rt.boss && (rt.phase === 'fight' || rt.phase === 'win');
+    const list = rt.home ? CFG.bgm.cave : bossFight ? CFG.bgm.boss : CFG.bgm.fight;
     return list.find(f => !failed.has(f)) || null;
   }
 
