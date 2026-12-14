@@ -80,17 +80,27 @@
       regenHpPerLv: 0.001, // 每級每秒再回復生命上限的 0.1%
       cost: n => ({ stone: 50 + 20 * n, rune: 14 * n, wood: 20 * n, steel: 10 * n, gem: 200 + 20 * n }), // n＝要升到的等級
     },
+    // 洞府強化：每級 +1%，與洞府加成連乘。cost 的 n＝要升到的等級
+    enhancePerLv: 0.01,
+    enhance: {
+      hp: n => ({ gem: 25 + 5 * n, wood: 4 * n }),
+      def: n => ({ gem: 45 + 5 * n, steel: 2 * n }),
+      atk: n => ({ gem: 45 + 5 * n, rune: n }),
+    },
     worker: { max: 12, cost: n => 100 * n, cycle: 10, food: 10, wood: 2, steel: 1, rune: 1, runeWood: 1, eat: 1 }, // 每人每輪產量；runeWood＝做 1 次符文消耗的靈材；eat＝每人每輪吃的糧食
 
-    moveTime: 0.4, winTime: 0.6,
+    moveTime: 0.4, winTime: 1.4, loseTime: 1.4, // winTime、loseTime：打完停留秒數，讓傷害數字看得清楚
     bgm: { fight: ['BGM-explore.mp3', 'BGM-battle.mp3'], boss: ['BGM-boss.mp3', 'BGM-demon.mp3'], cave: ['BGM-cave.mp3', 'BGM-explore.mp3', 'BGM-battle.mp3'] },
   };
   const RES_NAME = { food: '糧食', stone: '靈石', rune: '符文', wood: '靈材', steel: '鋼鐵', gem: '鑽石' };
   const STAT_NAME = { hp: '生命', atk: '攻擊', crit: '爆擊率', cdmg: '爆擊傷害', def: '防禦', spd: '速度' };
   const STATS = Object.keys(STAT_NAME);
   const JOBS = ['food', 'wood', 'steel', 'rune']; // 採集工作（畫面順序）
+  const RES_ORDER = ['food', 'stone', 'rune', 'wood', 'steel']; // 採集分頁的資源順序
   const svg = body => `<svg class="ex-ico" viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
+  const ENHANCE = ['hp', 'atk', 'def']; // 強化項目（畫面順序）
   const JOB_ICON = {
+    stone: svg('<path d="M12 2l5 6-2 13H9L7 8z" fill="#38bdf8" stroke="#0369a1" stroke-width="1"/><path d="M7 11l-4 4 2 6h4zM17 11l4 4-2 6h-4z" fill="#7dd3fc" stroke="#0369a1" stroke-width="1"/><path d="M12 2v19M7 8l5 3 5-3" stroke="#e0f2fe" stroke-width=".9" fill="none"/>'),
     food: svg('<path d="M12 22V9" stroke="#a3a13a" stroke-width="1.8"/><g fill="#f5c542" stroke="#a87f14" stroke-width=".8"><ellipse cx="12" cy="5" rx="2.2" ry="3.5"/><ellipse cx="8" cy="10" rx="2.2" ry="3.5" transform="rotate(-35 8 10)"/><ellipse cx="16" cy="10" rx="2.2" ry="3.5" transform="rotate(35 16 10)"/><ellipse cx="8" cy="16" rx="2.2" ry="3.5" transform="rotate(-35 8 16)"/><ellipse cx="16" cy="16" rx="2.2" ry="3.5" transform="rotate(35 16 16)"/></g>'),
     wood: svg('<path d="M7 6h11a4 6 0 0 1 0 12H7z" fill="#8b5a2b"/><path d="M10 10h8M9 14h7" stroke="#5c3a1a" stroke-width="1.3" fill="none"/><ellipse cx="7" cy="12" rx="4.5" ry="6" fill="#e0b277" stroke="#8b5a2b" stroke-width="1.5"/><ellipse cx="7" cy="12" rx="2" ry="3" fill="none" stroke="#8b5a2b"/>'),
     steel: svg('<path d="M7 7h10l2 5H5z" fill="#f1f5f9"/><path d="M5 12h14l3 7H2z" fill="#aab4c0"/><path d="M8 8.5h5" stroke="#fff" stroke-width="1.3"/>'),
@@ -101,6 +111,7 @@
   /* ══════════ 存檔 ══════════ */
   const num = (v, d) => (Number.isFinite(v) && v >= 0 ? v : d);
   const checked = new WeakSet();
+  const completed = a => a.boss && a.p >= 1000;
   function data() {
     let e = state.explore;
     if (e && checked.has(e)) return e;
@@ -108,14 +119,17 @@
     e.alloc = Object.assign({ hp: 0, atk: 0, crit: 0, cdmg: 0, def: 0, spd: 0 }, e.alloc);
     e.res = Object.assign({ food: 0, stone: 0, rune: 0, wood: 0, steel: 0 }, e.res);
     e.workers = Object.assign({ food: 0, wood: 0, steel: 0, rune: 0, idle: 0 }, e.workers);
+    e.enh = Object.assign({ hp: 0, atk: 0, def: 0 }, e.enh);
     e.areas = Array.isArray(e.areas) ? e.areas : [];
     for (let i = 0; i < CFG.areaCount; i++) e.areas[i] = Object.assign({ p: 0, boss: false }, e.areas[i]); // p：探索度（0～1000＝0%～100%）
+    // done：這一關是否已自動前進過（舊存檔裡已完成的關卡視為前進過，回頭刷不會被帶走）
+    e.areas.forEach(a => { if (a.done === undefined) a.done = completed(a); });
     e.level = Math.max(1, Math.round(num(e.level, 1)));
     e.unlocked = Math.min(CFG.areaCount, Math.max(1, Math.round(num(e.unlocked, 1))));
     e.area = Math.min(e.unlocked, Math.max(1, Math.round(num(e.area, 1))));
-    // 王已打敗、下一關還沒開（例如舊版只有 10 關的存檔）→ 直接開放
+    // 王已打敗、下一關還沒開（例如舊版只有 10 關的存檔）→ 直接開放；探索滿 100% 才跟著前進
     while (e.unlocked < CFG.areaCount && e.areas[e.unlocked - 1].boss) {
-      if (e.area === e.unlocked) { e.area++; e.retreat = null; }
+      if (e.area === e.unlocked && completed(e.areas[e.area - 1])) { e.area++; e.retreat = null; }
       e.unlocked++;
     }
     checked.add(e);
@@ -138,8 +152,9 @@
   function heroStats() {
     const e = data(), m = 1 + CFG.cave.statPerLv * e.cave;
     const raw = k => CFG.hero[k] + CFG.perPoint[k] * e.alloc[k];
+    const boosted = k => Math.round(raw(k) * m * (1 + CFG.enhancePerLv * e.enh[k])); // 連乘後才四捨五入
     return {
-      hp: Math.round(raw('hp') * m), atk: Math.round(raw('atk') * m), def: Math.round(raw('def') * m),
+      hp: boosted('hp'), atk: boosted('atk'), def: boosted('def'),
       spd: Math.min(CFG.spdCap, raw('spd')),
       crit: Math.min(CFG.critCap, Math.round(raw('crit') * 10) / 10), // 不受洞府加成
       cdmg: raw('cdmg'),
@@ -233,6 +248,11 @@
       gem = CFG.drop.bossGem;
       log(`打敗 ${f.name}！靈石+${CFG.drop.bossStone}　符文+${CFG.drop.bossRune(n)}　💎+${gem}`);
       toast(`🧭 打敗 ${f.name}！`);
+      if (n === e.unlocked && e.unlocked < CFG.areaCount) {
+        e.unlocked++;
+        e.retreat = null;
+        toast(`🧭 開放 ${CFG.areaName(e.unlocked)}！可按 ▶ 前往`);
+      }
     } else {
       const [lo, hi] = CFG.exploreGain;
       a.p = Math.min(1000, a.p + lo + Math.floor(Math.random() * (hi - lo + 1)));
@@ -258,16 +278,18 @@
 
   // 一場打完（勝利）後，決定下一場去哪一關
   function afterWin() {
-    const e = data();
-    if (rt.boss && e.area === e.unlocked && e.unlocked < CFG.areaCount) {
-      e.unlocked++;
-      e.area = e.unlocked;
-      e.retreat = null;
-      toast(`🧭 開放 ${CFG.areaName(e.unlocked)}！`);
-    } else if (e.retreat && e.level > e.retreat.level) {
-      e.area = Math.min(e.unlocked, e.retreat.area);
-      e.retreat = null;
-      log(`升級了，回到 ${CFG.areaName(e.area)}`);
+    const e = data(), a = e.areas[e.area - 1];
+    if (e.retreat) {
+      if (e.level > e.retreat.level) {
+        e.area = Math.min(e.unlocked, e.retreat.area);
+        e.retreat = null;
+        log(`升級了，回到 ${CFG.areaName(e.area)}`);
+      }
+    } else if (completed(a) && !a.done && e.area < e.unlocked) { // 王已打敗且探索 100% 才自動前進
+      a.done = true;
+      e.area++;
+      log(`探索度 100%！前往 ${CFG.areaName(e.area)}`);
+      toast(`🧭 前進到 ${CFG.areaName(e.area)}`);
     }
     save();
   }
@@ -314,7 +336,7 @@
         rt.hp = Math.max(0, rt.hp - d);
         f.cd += CFG.attackInterval(f.spd);
         fx(i, 'hero', d);
-        if (rt.hp <= 0) { onDefeat(); setPhase('back', CFG.moveTime); return; }
+        if (rt.hp <= 0) { onDefeat(); setPhase('back', CFG.loseTime); return; }
       }
     }
   }
@@ -393,6 +415,9 @@
   css.textContent = `
   #trialNew{--tc:#10b981;--tc2:#6ee7b7}
   #explorePanel.hidden{display:none}
+  #explorePanel{box-sizing:border-box;width:100%;min-height:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding-bottom:calc(32px + env(safe-area-inset-bottom,0px))}
+  #explorePanel,#explorePanel *{touch-action:pan-y}
+  #explorePanel>*{flex-shrink:0}
   #explorePanel .ex-head{display:flex;align-items:center;gap:6px;margin-bottom:6px}
   #explorePanel button{font-family:inherit;cursor:pointer}
   #explorePanel .ex-mini{border:1px solid var(--stoneline);background:rgba(0,0,0,.35);color:var(--bone);border-radius:8px;padding:6px 10px;font-size:12px;font-weight:800}
@@ -404,11 +429,13 @@
   #exPct{font-size:11px;color:var(--bone-dim);text-align:right;margin-bottom:6px}
   #exPctBar{height:6px;border-radius:99px;background:rgba(0,0,0,.4);overflow:hidden;margin-bottom:3px}
   #exPctBar b{display:block;height:100%;background:linear-gradient(90deg,#6ee7b7,#10b981)}
-  #exArena{position:relative;height:300px;border-radius:14px;overflow:hidden;border:1px solid var(--stoneline);background:radial-gradient(120% 100% at 50% 100%,#1f3a34,#140d1a 70%)}
+  #exArena{position:relative;height:300px;height:clamp(250px,40vh,300px);border-radius:14px;overflow:hidden;border:1px solid var(--stoneline);background:radial-gradient(120% 100% at 50% 100%,#1f3a34,#140d1a 70%)}
   .ex-unit{position:absolute;width:42%;transition:left .35s,top .35s;transform:translate(-50%,-50%)}
   .ex-inner{border-radius:9px;background:rgba(255,255,255,.09);border:1px solid var(--stoneline);padding:5px 5px 3px;position:relative}
   .ex-unit.target .ex-inner{border-color:#ffd046}
-  .ex-unit.dead{opacity:.25;filter:grayscale(1)}
+  /* 倒下後先讓特效播完再轉灰；傷害數字與刀光不跟著變淡 */
+  .ex-unit.dead .ex-inner>:not(.ex-dmg):not(.ex-slash){opacity:.25;filter:grayscale(1);transition:opacity .4s .9s,filter .4s .9s}
+  .ex-unit.dead .ex-inner{background:transparent;transition:background .4s .9s}
   .ex-face{white-space:pre-line;text-align:center;line-height:1.25;display:flex;align-items:center;justify-content:center;height:42px;border-radius:7px;background:#4472c4;color:#fff;font-weight:800;font-size:14px}
   .ex-hero .ex-face{height:96px;background:rgba(68,114,196,.35);font-size:40px}
   .ex-hero .ex-face img{max-height:100%;max-width:100%}
@@ -421,17 +448,22 @@
   .ex-hp{font-size:10px;font-weight:800;text-align:right;font-variant-numeric:tabular-nums}
   .ex-lunge-r .ex-inner{animation:exLungeR .25s}.ex-lunge-l .ex-inner{animation:exLungeL .25s}
   .ex-hit .ex-inner{animation:exShake .3s}
-  .ex-slash{position:absolute;left:50%;top:50%;width:6px;height:130%;border-radius:6px;background:#ff1f1f;box-shadow:0 0 8px #ff6b6b;pointer-events:none;animation:exSlash .35s forwards}
-  .ex-dmg{position:absolute;left:50%;top:0;font-weight:900;font-size:18px;color:#ffe066;text-shadow:0 1px 3px #000;pointer-events:none;animation:exDmg .7s forwards}
-  .ex-dmg.ex-crit{font-size:22px;color:#ff7a3d;white-space:nowrap}
+  .ex-slash{position:absolute;left:50%;top:50%;width:6px;height:130%;border-radius:6px;background:#ff1f1f;box-shadow:0 0 8px #ff6b6b;pointer-events:none;animation:exSlash .6s forwards;z-index:2}
+  .ex-dmg{position:absolute;left:50%;top:14px;z-index:3;white-space:nowrap;font-weight:900;font-size:18px;color:#ffe066;text-shadow:0 1px 3px #000;pointer-events:none;animation:exDmg 1.3s ease-out forwards}
+  .ex-dmg.ex-crit{font-size:22px;color:#ff7a3d}
   @keyframes exLungeR{50%{transform:translateX(16px)}}
   @keyframes exLungeL{50%{transform:translateX(-16px)}}
   @keyframes exShake{25%{transform:translateX(-5px)}50%{transform:translateX(5px)}75%{transform:translateX(-3px)}}
-  @keyframes exSlash{0%{transform:translate(-50%,-50%) rotate(35deg) scaleY(0)}45%{transform:translate(-50%,-50%) rotate(35deg) scaleY(1)}100%{transform:translate(-50%,-50%) rotate(35deg) scaleY(1);opacity:0}}
-  @keyframes exDmg{from{transform:translate(-50%,0)}to{transform:translate(-50%,-26px);opacity:0}}
+  @keyframes exSlash{0%{transform:translate(-50%,-50%) rotate(35deg) scaleY(0)}30%,70%{transform:translate(-50%,-50%) rotate(35deg) scaleY(1);opacity:1}100%{transform:translate(-50%,-50%) rotate(35deg) scaleY(1);opacity:0}}
+  @keyframes exDmg{0%{transform:translate(-50%,0);opacity:1}30%{transform:translate(-50%,-16px);opacity:1}70%{transform:translate(-50%,-20px);opacity:1}100%{transform:translate(-50%,-26px);opacity:0}}
   #exLog{font-size:11px;color:var(--bone-dim);text-align:center;min-height:16px;margin:6px 0}
-  #exRes{display:flex;justify-content:space-between;flex-wrap:wrap;gap:2px 6px;font-size:12px;font-weight:800;background:rgba(0,0,0,.3);border-radius:9px;padding:6px 10px;margin:8px 0}
-  #exTabs{display:flex;gap:6px;margin-bottom:8px}#exTabs button{flex:1}
+  #exTabs{display:flex;gap:6px;margin-top:6px;margin-bottom:8px;padding:4px 0;position:sticky;top:0;z-index:5;background:#140d1a}#exTabs button{flex:1}
+  .ex-sub{display:flex;gap:6px;margin-bottom:4px}#explorePanel .ex-sub button{flex:1;padding:4px 0}
+  .ex-res-info{flex:1;min-width:0;line-height:1.45}
+  .ex-amount{font-weight:900;font-variant-numeric:tabular-nums;margin-left:6px}
+  .ex-delta{font-weight:900;font-variant-numeric:tabular-nums}
+  .ex-up{color:#6ee7b7}.ex-down{color:#ff4d4d}
+  #explorePanel .ex-row .ex-res-info{flex:1}
   #exBody{font-size:12px;line-height:1.7}
   .ex-row{display:flex;align-items:center;gap:6px;padding:5px 0;border-bottom:1px dashed var(--stoneline)}
   .ex-row>span:first-child{flex:1}
@@ -473,7 +505,6 @@
     <div id="exPctBar"><b></b></div><div id="exPct"></div>
     <div id="exArena"></div>
     <div id="exLog"></div>
-    <div id="exRes"></div>
     <div id="exTabs">
       <button type="button" class="ex-mini" data-t="stat">能力</button>
       <button type="button" class="ex-mini" data-t="cave">洞府</button>
@@ -481,6 +512,17 @@
     </div>
     <div id="exBody"></div>`;
   document.getElementById('levelSelectPanel').after(panel);
+  // 手機捲動：主程式若在整頁攔截 touchmove，不讓它擋到這個面板
+  ['touchmove', 'wheel'].forEach(t => panel.addEventListener(t, ev => ev.stopPropagation(), { passive: true }));
+  // 讓面板高度剛好到螢幕底部，超出的內容在面板內上下滑動
+  function fitPanel() {
+    const r = panel.getBoundingClientRect();
+    if (!r.height || !panel.offsetHeight) return;
+    const scale = r.height / panel.offsetHeight || 1; // 主畫面若有整體縮放
+    const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+    const h = Math.max(240, Math.floor((vh - Math.max(0, r.top)) / scale)) + 'px';
+    if (panel.style.height !== h) panel.style.height = h;
+  }
   const $ = id => document.getElementById(id);
   const arena = $('exArena');
 
@@ -490,6 +532,7 @@
     $('levelSelectPanel').classList.add('hidden');
     panel.classList.remove('hidden');
     builtFight = -1; bodySig = '';
+    panel.scrollTop = 0;
     render();
   }
   function close() { panel.classList.add('hidden'); $('levelSelectPanel').classList.remove('hidden'); render(); }
@@ -602,12 +645,12 @@
       const n = document.createElement('span');
       n.className = cls; n.textContent = text;
       inner.appendChild(n);
-      setTimeout(() => n.remove(), 700);
+      setTimeout(() => n.remove(), 1300);
     });
   }
 
   /* ── 下方分頁 ── */
-  let tab = 'stat', bodySig = '';
+  let tab = 'stat', caveTab = 'up', bodySig = '';
   panel.querySelectorAll('#exTabs button').forEach(b => { b.onclick = () => { tab = b.dataset.t; bodySig = ''; render(); }; });
 
   const btn = (act, text, disabled, on) => `<button type="button" class="ex-mini${on ? ' on' : ''}" data-act="${act}"${disabled ? ' disabled' : ''}>${text}</button>`;
@@ -627,27 +670,34 @@
         `<div class="ex-note">能力值＝每升 1 級 +${CFG.pointsPerLevel}，加上成就點數（目前 ${Math.round(state.ach.points || 0)}）。</div>`;
     }
     if (tab === 'cave') {
+      const sub = `<div class="ex-sub">${btn('sub:up', '洞府升級', false, caveTab === 'up')}${btn('sub:enh', '強化', false, caveTab === 'enh')}</div>`;
+      if (caveTab === 'enh') {
+        const hs = heroStats();
+        return sub + ENHANCE.map(k => {
+          const lv = e.enh[k], cost = CFG.enhance[k](lv + 1);
+          const price = Object.keys(cost).map(r => `<span class="${have(r) >= cost[r] ? '' : 'ex-lack'}">${RES_NAME[r]} ${Math.floor(have(r))}/${cost[r]}</span>`).join('　');
+          return `<div class="ex-row"><span><b>${STAT_NAME[k]}強化 ${lv} 級</b>　+${Math.round(lv * CFG.enhancePerLv * 100)}%<br><span class="ex-note">目前${STAT_NAME[k]} ${hs[k]}</span><br>${price}</span>${btn('enh:' + k, '強化', !canPay(cost))}</div>`;
+        }).join('') + '<div class="ex-note">每級 +1%，與洞府加成連乘後四捨五入。</div>';
+      }
       const n = e.cave + 1, cost = CFG.cave.cost(n);
-      const have = k => (k === 'gem' ? state.gem : e.res[k]);
-      const enough = Object.keys(cost).every(k => have(k) >= cost[k]);
-      return `<div class="ex-row"><span><b>洞府 ${e.cave} 級</b><br>回復 ${+regen().toFixed(1)} 生命/秒　攻、防、生命 +${Math.round(e.cave * CFG.cave.statPerLv * 100)}%</span>${btn('cave', `升到 ${n} 級`, !enough)}</div>` +
+      return sub + `<div class="ex-row"><span><b>洞府 ${e.cave} 級</b><br>回復 ${+regen().toFixed(1)} 生命/秒　攻、防、生命 +${Math.round(e.cave * CFG.cave.statPerLv * 100)}%</span>${btn('cave', `升到 ${n} 級`, !canPay(cost))}</div>` +
         Object.keys(cost).map(k => `<div class="ex-row"><span>${RES_NAME[k]}</span><span class="${have(k) >= cost[k] ? '' : 'ex-lack'}">${Math.floor(have(k))} / ${cost[k]}</span></div>`).join('');
     }
     const w = e.workers, total = workerTotal(w), W = CFG.worker;
     const full = total >= W.max, price = W.cost(total + 1);
-    const note = {
-      food: `每 ${W.cycle} 秒 +${w.food * W.food}`,
-      wood: `每 ${W.cycle} 秒 +${w.wood * W.wood}`,
-      steel: `每 ${W.cycle} 秒 +${w.steel * W.steel}`,
-      rune: `每人每 ${W.cycle} 秒：靈材 ${W.runeWood} → 符文 ${W.rune}`,
-    };
     const step = (k, d, text, disabled) => `<button type="button" class="ex-mini ex-step" data-act="work:${k}:${d}" aria-label="${RES_NAME[k]}${d > 0 ? '增加' : '減少'} 1 人"${disabled ? ' disabled' : ''}>${text}</button>`;
+    // 資源數量與增減量由 render() 填入，避免數字一變就重建按鈕
+    const row = k => `<div class="ex-row"><div class="ex-res-info">${JOB_ICON[k]}${RES_NAME[k]}<span class="ex-amount" id="exAmt-${k}"></span><br><span class="ex-delta" id="exDelta-${k}"></span></div>` +
+      (JOBS.includes(k) ? `${step(k, -1, '−', !w[k])}<span class="ex-count">${w[k]} 人</span>${step(k, 1, '+', !w.idle)}` : '<span class="ex-note">戰鬥掉落</span>') + '</div>';
     return `<div class="ex-row"><span><b>員工 ${total}/${W.max}</b>　閒置 ${w.idle} 人</span>${btn('hire', full ? '已滿員' : `雇用（💎${price}）`, full || state.gem < price)}</div>` +
-      `<div class="ex-note">每名員工每 ${W.cycle} 秒吃 ${W.eat} 糧食（閒置也算）</div>` +
+      `<div class="ex-note">每名員工每 ${W.cycle} 秒吃 ${W.eat} 糧食（閒置也算）；每名符文工消耗 ${W.runeWood} 靈材做 ${W.rune} 符文</div>` +
       (e.hungry ? '<div class="ex-note ex-lack">⚠️ 糧食不足，員工已全部改為閒置</div>' : '') +
-      JOBS.map(k => `<div class="ex-row"><span>${JOB_ICON[k]}${RES_NAME[k]}　<span class="ex-note">${note[k]}</span></span>${step(k, -1, '−', !w[k])}<span class="ex-count">${w[k]} 人</span>${step(k, 1, '+', !w.idle)}</div>`).join('') +
+      RES_ORDER.map(row).join('') +
       '<div class="ex-gbar"><b id="exGather"></b></div><div class="ex-note" id="exGatherText"></div>';
   }
+  const have = k => (k === 'gem' ? state.gem : data().res[k]);
+  const canPay = cost => Object.keys(cost).every(k => have(k) >= cost[k]);
+  const pay = cost => Object.keys(cost).forEach(k => { if (k === 'gem') state.gem -= cost[k]; else data().res[k] -= cost[k]; });
   $('exBody').addEventListener('click', ev => {
     const b = ev.target.closest('[data-act]');
     if (!b || b.disabled) return;
@@ -655,11 +705,19 @@
     if (act === 'add') addPoint(a, Number(n));
     if (act === 'auto') { e.auto = !e.auto; if (e.auto) autoAllocate(); }
     if (act === 'reset') { e.auto = false; STATS.forEach(k => { e.alloc[k] = 0; }); }
+    if (act === 'sub') caveTab = a;
+    if (act === 'enh') {
+      const cost = CFG.enhance[a](e.enh[a] + 1);
+      if (!canPay(cost)) return;
+      pay(cost);
+      e.enh[a]++;
+      toast(`✨ ${STAT_NAME[a]}強化升到 ${e.enh[a]} 級`);
+      syncUI();
+    }
     if (act === 'cave') {
       const cost = CFG.cave.cost(e.cave + 1);
-      if (state.gem < cost.gem || ['stone', 'rune', 'wood', 'steel'].some(k => e.res[k] < cost[k])) return;
-      ['stone', 'rune', 'wood', 'steel'].forEach(k => { e.res[k] -= cost[k]; });
-      state.gem -= cost.gem;
+      if (!canPay(cost)) return;
+      pay(cost);
       e.cave++;
       toast(`🏔️ 洞府升到 ${e.cave} 級`);
       syncUI();
@@ -701,7 +759,6 @@
     $('exPctBar').firstElementChild.style.width = pct;
     setText('exPct', `探索度 ${pct}・王${a.boss ? '已打敗' : a.p >= 1000 ? '即將出現' : a.p >= 800 ? '可能出現' : '尚未出現'}`);
     setText('exLog', rt.log);
-    $('exRes').innerHTML = ['food', 'stone', 'rune', 'wood', 'steel'].map(k => `<span>${RES_NAME[k]} ${Math.floor(e.res[k])}</span>`).join('');
 
     if (builtFight !== rt.fightId) buildArena();
     moveClock++;
@@ -719,16 +776,24 @@
     panel.querySelectorAll('#exTabs button').forEach(b => b.classList.toggle('on', b.dataset.t === tab));
     const html = bodyHtml();
     if (html !== bodySig) { bodySig = html; $('exBody').innerHTML = html; }
+    fitPanel();
     if (tab === 'gather') {
       const w = e.workers, W = CFG.worker, total = workerTotal(w), has = JOBS.some(k => w[k]);
       $('exGather').style.width = (e.gather / W.cycle * 100) + '%';
-      const food = w.food * W.food, need = total * W.eat, wood = w.wood * W.wood;
+      const need = total * W.eat, wood = w.wood * W.wood;
       const made = Math.min(w.rune, Math.floor((e.res.wood + wood) / W.runeWood));
-      const gains = [food && `糧食 +${food}`, wood && `靈材 +${wood}`, w.steel && `鋼鐵 +${w.steel * W.steel}`, made && `符文 +${made * W.rune}（消耗靈材 ${made * W.runeWood}）`].filter(Boolean).join('、');
+      // 每輪淨增減＝生產－消耗
+      const net = { food: w.food * W.food - need, stone: 0, rune: made * W.rune, wood: wood - made * W.runeWood, steel: w.steel * W.steel };
+      RES_ORDER.forEach(k => {
+        setText('exAmt-' + k, String(Math.floor(e.res[k])));
+        const d = $('exDelta-' + k), v = net[k];
+        setText('exDelta-' + k, k === 'stone' ? '' : `${v > 0 ? '+' : v < 0 ? '−' : '±'}${Math.abs(v)} / ${W.cycle}秒`);
+        d.className = 'ex-delta' + (v > 0 ? ' ex-up' : v < 0 ? ' ex-down' : '');
+      });
       const lack = made < w.rune ? '　靈材不足，部分符文無法製作' : '';
-      const hungry = e.res.food + food < need ? '　糧食快不夠了，結算時員工會停工' : '';
-      setText('exGatherText', !total ? '雇用員工後開始生產' : !rt.running ? '出發探索後才會生產、消耗糧食'
-        : `${Math.ceil(W.cycle - e.gather)} 秒後：${gains || '無產出'}；需要糧食 ${need}${lack}${has ? hungry : ''}`);
+      const hungry = has && e.res.food + w.food * W.food < need ? '　糧食快不夠了，結算時員工會停工' : '';
+      setText('exGatherText', !total ? '雇用員工後開始生產' : !rt.running ? '出發探索後才會生產、消耗糧食（上方為出發後的增減）'
+        : `${Math.ceil(W.cycle - e.gather)} 秒後結算${lack}${hungry}`);
     }
   }
 
