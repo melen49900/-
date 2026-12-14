@@ -74,6 +74,10 @@
       bossStone: 20, bossGem: 50, bossRune: area => 10 + 10 * area,
     },
     achGem: area => 60 + 40 * area,
+    caveAchGem: lv => 100 + 50 * lv, // 洞府成就：每升 1 級一項
+    caveAchMax: 500,
+    enhAchStep: 3, // 強化成就：生命、攻擊、防禦各自每 3 級一項
+    enhAchGem: lv => 100 + 10 * lv,
 
     cave: {
       baseRegen: 5, regenPerLv: 5, statPerLv: 0.1,
@@ -716,6 +720,7 @@
       e.enh[a]++;
       toast(`✨ ${STAT_NAME[a]}強化升到 ${e.enh[a]} 級`);
       syncUI();
+      syncAchDot();
     }
     if (act === 'cave') {
       const cost = CFG.cave.cost(e.cave + 1);
@@ -724,6 +729,7 @@
       e.cave++;
       toast(`🏔️ 洞府升到 ${e.cave} 級`);
       syncUI();
+      syncAchDot();
     }
     if (act === 'hire') {
       const total = workerTotal(e.workers), price = CFG.worker.cost(total + 1);
@@ -800,14 +806,29 @@
     }
   }
 
-  /* ══════════ 探索成就：放在「無盡深淵」下方 ══════════ */
+  /* ══════════ 探索、洞府成就：放在「無盡深淵」下方 ══════════ */
   const ACH_EXPLORE = [];
   for (let n = 1; n <= CFG.areaCount; n++) {
     const prog = () => Math.floor(data().areas[n - 1].p / 10);
     ACH_EXPLORE.push({ id: 'explore_' + n, icon: '🧭', name: `${CFG.areaName(n)} 探索度 100%`, gem: CFG.achGem(n), goal: 100, prog, test: () => prog() >= 100 });
   }
   ACH_EXPLORE.anyOrder = true; // 各關可以不照順序完成
-  ACH_CHAINS.splice(ACH_CHAINS.findIndex(c => c.key === 'abyss') + 1, 0, { key: 'explore', title: '探索成就', list: ACH_EXPLORE });
+  const ACH_CAVE = [];
+  for (let n = 1; n <= CFG.caveAchMax; n++) {
+    ACH_CAVE.push({ id: 'cave_' + n, icon: '🏔️', name: `洞府達到 ${n} 級`, gem: CFG.caveAchGem(n), goal: n, prog: () => data().cave, test: () => data().cave >= n });
+  }
+  const ENH_CHAINS = ENHANCE.map(k => {
+    const list = [];
+    for (let i = 1; i <= CFG.caveAchMax; i++) {
+      const lv = i * CFG.enhAchStep;
+      list.push({ id: `enh_${k}_${lv}`, icon: '✨', name: `${STAT_NAME[k]}強化達到 ${lv} 級`, gem: CFG.enhAchGem(lv), goal: lv, prog: () => data().enh[k], test: () => data().enh[k] >= lv });
+    }
+    return { key: 'enh_' + k, title: `洞府強化・${STAT_NAME[k]}`, list };
+  });
+  ACH_CHAINS.splice(ACH_CHAINS.findIndex(c => c.key === 'abyss') + 1, 0,
+    { key: 'explore', title: '探索成就', list: ACH_EXPLORE },
+    { key: 'cave', title: '洞府', list: ACH_CAVE },
+    ...ENH_CHAINS);
 
   /* ══════════ 背景音樂：回傳這個畫面要播的曲目（找不到檔案就用後面的備用曲） ══════════ */
   function bgm(failed) {
