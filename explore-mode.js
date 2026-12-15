@@ -69,7 +69,7 @@
     exploreGain: [3, 10],                         // 每隻小怪 +0.3%～1%（單位 0.1%）
 
     drop: {
-      stone: 1, runeChance: 0.1, gemChance: 0.1,
+      stone: area => [1, Math.max(1, Math.floor(area / 2))], runeChance: 0.1, gemChance: 0.1,
       foodChance: 0.5, food: [1, 3], // 只有小怪掉糧食
       bossStone: 20, bossGem: 50, bossRune: area => 10 + 10 * area,
     },
@@ -80,18 +80,19 @@
     enhAchGem: lv => 100 + 10 * lv,
 
     cave: {
-      baseRegen: 5, regenPerLv: 5, statPerLv: 0.1,
+      baseRegen: 5, regenPerLv: 5, statMul: 1.1, // 每級 ×1.1（累乘）
+     
       regenHpPerLv: 0.001, // 每級每秒再回復生命上限的 0.1%
       cost: n => ({ stone: 50 + 20 * n, rune: 14 * n, wood: 20 * n, steel: 10 * n, gem: 200 + 20 * n }), // n＝要升到的等級
     },
-    // 洞府強化：每級 +1%，與洞府加成連乘。cost 的 n＝要升到的等級
-    enhancePerLv: 0.01,
+    // 洞府強化：每級 ×1.02（累乘），與洞府加成連乘。cost 的 n＝要升到的等級
+    enhanceMul: 1.02,
     enhance: {
       hp: n => ({ gem: 25 + 5 * n, wood: 4 * n }),
       def: n => ({ gem: 45 + 5 * n, steel: 2 * n }),
       atk: n => ({ gem: 45 + 5 * n, rune: n }),
     },
-    worker: { max: 12, cost: n => 100 * n, cycle: 10, food: 10, wood: 2, steel: 1, rune: 1, runeWood: 1, eat: 1 }, // 每人每輪產量；runeWood＝做 1 次符文消耗的靈材；eat＝每人每輪吃的糧食
+    worker: { max: 12, cost: n => 100 * n, cycle: 10, food: 10, wood: 2, steel: 1, rune: 1, stone: 2, runeWood: 1, eat: 1 }, // 每人每輪產量；runeWood＝做 1 次符文消耗的靈材；eat＝每人每輪吃的糧食
 
     moveTime: 0.4, winTime: 1.4, loseTime: 1.4, // winTime、loseTime：打完停留秒數，讓傷害數字看得清楚
     bgm: { fight: ['BGM-explore.mp3', 'BGM-battle.mp3'], boss: ['BGM-boss.mp3', 'BGM-demon.mp3'], cave: ['BGM-cave.mp3', 'BGM-explore.mp3', 'BGM-battle.mp3'] },
@@ -99,13 +100,14 @@
   const RES_NAME = { food: '糧食', stone: '靈石', rune: '符文', wood: '靈材', steel: '鋼鐵', gem: '鑽石' };
   const STAT_NAME = { hp: '生命', atk: '攻擊', crit: '爆擊率', cdmg: '爆擊傷害', def: '防禦', spd: '速度' };
   const STATS = Object.keys(STAT_NAME);
-  const JOBS = ['food', 'wood', 'steel', 'rune']; // 採集工作（畫面順序）
+  const JOBS = ['food', 'stone', 'wood', 'steel', 'rune']; // 採集工作（畫面順序）
   const RES_ORDER = ['food', 'stone', 'rune', 'wood', 'steel']; // 採集分頁的資源順序
   const svg = body => `<svg class="ex-ico" viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
   const ENHANCE = ['hp', 'atk', 'def']; // 強化項目（畫面順序）
   const JOB_ICON = {
     stone: svg('<path d="M12 2l5 6-2 13H9L7 8z" fill="#38bdf8" stroke="#0369a1" stroke-width="1"/><path d="M7 11l-4 4 2 6h4zM17 11l4 4-2 6h-4z" fill="#7dd3fc" stroke="#0369a1" stroke-width="1"/><path d="M12 2v19M7 8l5 3 5-3" stroke="#e0f2fe" stroke-width=".9" fill="none"/>'),
     food: svg('<path d="M12 22V9" stroke="#a3a13a" stroke-width="1.8"/><g fill="#f5c542" stroke="#a87f14" stroke-width=".8"><ellipse cx="12" cy="5" rx="2.2" ry="3.5"/><ellipse cx="8" cy="10" rx="2.2" ry="3.5" transform="rotate(-35 8 10)"/><ellipse cx="16" cy="10" rx="2.2" ry="3.5" transform="rotate(35 16 10)"/><ellipse cx="8" cy="16" rx="2.2" ry="3.5" transform="rotate(-35 8 16)"/><ellipse cx="16" cy="16" rx="2.2" ry="3.5" transform="rotate(35 16 16)"/></g>'),
+    gem: svg('<path d="M6 3h12l4 6-10 12L2 9z" fill="#22d3ee" stroke="#0e7490" stroke-width="1"/><path d="M2 9h20M9 3l-2 6 5 12 5-12-2-6" stroke="#cffafe" stroke-width=".9" fill="none"/>'),
     wood: svg('<path d="M7 6h11a4 6 0 0 1 0 12H7z" fill="#8b5a2b"/><path d="M10 10h8M9 14h7" stroke="#5c3a1a" stroke-width="1.3" fill="none"/><ellipse cx="7" cy="12" rx="4.5" ry="6" fill="#e0b277" stroke="#8b5a2b" stroke-width="1.5"/><ellipse cx="7" cy="12" rx="2" ry="3" fill="none" stroke="#8b5a2b"/>'),
     steel: svg('<path d="M7 7h10l2 5H5z" fill="#f1f5f9"/><path d="M5 12h14l3 7H2z" fill="#aab4c0"/><path d="M8 8.5h5" stroke="#fff" stroke-width="1.3"/>'),
     rune: svg('<path d="M12 2l8 5v10l-8 5-8-5V7z" fill="#7c3aed" stroke="#c4b5fd" stroke-width="1.5"/><path d="M10 7v10M10 8l5 3-5 3" stroke="#fff" stroke-width="1.6" fill="none"/>'),
@@ -122,7 +124,7 @@
     e = state.explore = Object.assign({ level: 1, exp: 0, auto: false, name: CFG.defaultHeroName, area: 1, unlocked: 1, cave: 0, gather: 0, retreat: null }, e);
     e.alloc = Object.assign({ hp: 0, atk: 0, crit: 0, cdmg: 0, def: 0, spd: 0 }, e.alloc);
     e.res = Object.assign({ food: 0, stone: 0, rune: 0, wood: 0, steel: 0 }, e.res);
-    e.workers = Object.assign({ food: 0, wood: 0, steel: 0, rune: 0, idle: 0 }, e.workers);
+    e.workers = Object.assign({ food: 0, stone: 0, wood: 0, steel: 0, rune: 0, idle: 0 }, e.workers);
     e.enh = Object.assign({ hp: 0, atk: 0, def: 0 }, e.enh);
     e.areas = Array.isArray(e.areas) ? e.areas : [];
     for (let i = 0; i < CFG.areaCount; i++) e.areas[i] = Object.assign({ p: 0, boss: false }, e.areas[i]); // p：探索度（0～1000＝0%～100%）
@@ -154,9 +156,9 @@
     return Infinity;
   }
   function heroStats() {
-    const e = data(), m = 1 + CFG.cave.statPerLv * e.cave;
+    const e = data(), m = Math.pow(CFG.cave.statMul, e.cave);
     const raw = k => CFG.hero[k] + CFG.perPoint[k] * e.alloc[k];
-    const boosted = k => Math.round(raw(k) * m * (1 + CFG.enhancePerLv * e.enh[k])); // 連乘後才四捨五入
+    const boosted = k => Math.round(raw(k) * m * Math.pow(CFG.enhanceMul, e.enh[k])); // 連乘後才四捨五入
     return {
       hp: boosted('hp'), atk: boosted('atk'), def: boosted('def'),
       spd: Math.min(CFG.spdCap, raw('spd')),
@@ -196,8 +198,8 @@
     return s;
   }
   const damage = (atk, def) => Math.max(1, atk - def);
-  // 神器「伏魔劍」：最終傷害＝神器總等級 × 伏魔劍等級 × 1%（固定數值；relicLv、relicTotalLevel 在主程式）
-  const finalDamage = () => (typeof relicLv === 'function' ? relicTotalLevel() * relicLv('fumo') / 100 : 0);
+  // 神器「伏魔劍」：最終傷害＝神器總等級 × 伏魔劍等級 × 1.2%（固定數值；relicLv、relicTotalLevel 在主程式）
+  const finalDamage = () => (typeof relicLv === 'function' ? relicTotalLevel() * relicLv('fumo') * 1.2 / 100 : 0);
   // 主角傷害：原本算法（爆擊＝攻擊×爆傷－防禦）＋最終傷害（不參與爆擊傷害乘算），合計後四捨五入
   function heroDamage(hs, def, crit) {
     return Math.round(damage(crit ? Math.round(hs.atk * hs.cdmg / 100) : hs.atk, def) + finalDamage());
@@ -268,14 +270,16 @@
     } else {
       const [lo, hi] = CFG.exploreGain;
       a.p = Math.min(1000, a.p + lo + Math.floor(Math.random() * (hi - lo + 1)));
-      e.res.stone += CFG.drop.stone;
+      const [sLo, sHi] = CFG.drop.stone(n);
+      const stone = sLo + Math.floor(Math.random() * (sHi - sLo + 1));
+      e.res.stone += stone;
       const rune = Math.random() < CFG.drop.runeChance ? 1 : 0;
       e.res.rune += rune;
       if (Math.random() < CFG.drop.gemChance) gem = 1;
       const [fLo, fHi] = CFG.drop.food;
       const food = Math.random() < CFG.drop.foodChance ? fLo + Math.floor(Math.random() * (fHi - fLo + 1)) : 0;
       e.res.food += food;
-      log(`擊倒 ${f.name}　經驗+${f.exp}${food ? `　糧食+${food}` : ''}　靈石+${CFG.drop.stone}${rune ? '　符文+1' : ''}${gem ? '　💎+1' : ''}`);
+      log(`擊倒 ${f.name}　經驗+${f.exp}${food ? `　糧食+${food}` : ''}　靈石+${stone}${rune ? '　符文+1' : ''}${gem ? '　💎+1' : ''}`);
     }
     e.exp += f.exp;
     let up = 0;
@@ -362,6 +366,7 @@
     while (e.gather >= CFG.worker.cycle) {
       e.gather -= CFG.worker.cycle;
       e.res.food += w.food * CFG.worker.food;
+      e.res.stone += w.stone * CFG.worker.stone;
       e.res.wood += w.wood * CFG.worker.wood;
       e.res.steel += w.steel * CFG.worker.steel;
       // 符文：靈材先入庫再消耗；不夠時只做得起的人數
@@ -688,13 +693,13 @@
         const hs = heroStats();
         return sub + ENHANCE.map(k => {
           const lv = e.enh[k], cost = CFG.enhance[k](lv + 1);
-          const price = Object.keys(cost).map(r => `<span class="${have(r) >= cost[r] ? '' : 'ex-lack'}">${RES_NAME[r]} ${Math.floor(have(r))}/${cost[r]}</span>`).join('　');
-          return `<div class="ex-row"><span><b>${STAT_NAME[k]}強化 ${lv} 級</b>　+${Math.round(lv * CFG.enhancePerLv * 100)}%<br><span class="ex-note">目前${STAT_NAME[k]} ${hs[k]}</span><br>${price}</span>${btn('enh:' + k, '強化', !canPay(cost))}</div>`;
-        }).join('') + '<div class="ex-note">每級 +1%，與洞府加成連乘後四捨五入。</div>';
+          const price = Object.keys(cost).map(r => `<span class="${have(r) >= cost[r] ? '' : 'ex-lack'}">${JOB_ICON[r]}${RES_NAME[r]} ${Math.floor(have(r))}/${cost[r]}</span>`).join('　');
+          return `<div class="ex-row"><span><b>${STAT_NAME[k]}強化 ${lv} 級</b>　+${Math.round((Math.pow(CFG.enhanceMul, lv) - 1) * 100)}%<br><span class="ex-note">目前${STAT_NAME[k]} ${hs[k]}</span><br>${price}</span>${btn('enh:' + k, '強化', !canPay(cost))}</div>`;
+        }).join('') + '<div class="ex-note">每級 ×1.02（累乘），再與洞府加成連乘後四捨五入。</div>';
       }
       const n = e.cave + 1, cost = CFG.cave.cost(n);
-      return sub + `<div class="ex-row"><span><b>洞府 ${e.cave} 級</b><br>回復 ${+regen().toFixed(1)} 生命/秒　攻、防、生命 +${Math.round(e.cave * CFG.cave.statPerLv * 100)}%</span>${btn('cave', `升到 ${n} 級`, !canPay(cost))}</div>` +
-        Object.keys(cost).map(k => `<div class="ex-row"><span>${RES_NAME[k]}</span><span class="${have(k) >= cost[k] ? '' : 'ex-lack'}">${Math.floor(have(k))} / ${cost[k]}</span></div>`).join('');
+      return sub + `<div class="ex-row"><span><b>洞府 ${e.cave} 級</b><br>回復 ${+regen().toFixed(1)} 生命/秒　攻、防、生命 +${Math.round((Math.pow(CFG.cave.statMul, e.cave) - 1) * 100)}%</span>${btn('cave', `升到 ${n} 級`, !canPay(cost))}</div>` +
+        Object.keys(cost).map(k => `<div class="ex-row"><span>${JOB_ICON[k]}${RES_NAME[k]}</span><span class="${have(k) >= cost[k] ? '' : 'ex-lack'}">${Math.floor(have(k))} / ${cost[k]}</span></div>`).join('');
     }
     const w = e.workers, total = workerTotal(w), W = CFG.worker;
     const full = total >= W.max, price = W.cost(total + 1);
@@ -798,11 +803,11 @@
       const need = total * W.eat, wood = w.wood * W.wood;
       const made = Math.min(w.rune, Math.floor((e.res.wood + wood) / W.runeWood));
       // 每輪淨增減＝生產－消耗
-      const net = { food: w.food * W.food - need, stone: 0, rune: made * W.rune, wood: wood - made * W.runeWood, steel: w.steel * W.steel };
+      const net = { food: w.food * W.food - need, stone: w.stone * W.stone, rune: made * W.rune, wood: wood - made * W.runeWood, steel: w.steel * W.steel };
       RES_ORDER.forEach(k => {
         setText('exAmt-' + k, String(Math.floor(e.res[k])));
         const d = $('exDelta-' + k), v = net[k];
-        setText('exDelta-' + k, k === 'stone' ? '' : `${v > 0 ? '+' : v < 0 ? '−' : '±'}${Math.abs(v)} / ${W.cycle}秒`);
+        setText('exDelta-' + k, `${v > 0 ? '+' : v < 0 ? '−' : '±'}${Math.abs(v)} / ${W.cycle}秒`);
         d.className = 'ex-delta' + (v > 0 ? ' ex-up' : v < 0 ? ' ex-down' : '');
       });
       const lack = made < w.rune ? '　靈材不足，部分符文無法製作' : '';
