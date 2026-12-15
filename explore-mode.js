@@ -141,6 +141,7 @@
     e.workers = Object.assign({ food: 0, herb: 0, stone: 0, wood: 0, steel: 0, rune: 0, idle: 0 }, e.workers);
     e.enh = Object.assign({ hp: 0, atk: 0, def: 0 }, e.enh);
     e.alch = Object.assign({ lv: 0, exp: 0 }, e.alch);
+    e.stock = Object.assign({ heal: 0, spring: 0 }, e.stock); // 煉好的回血丹、回春丹庫存
     e.pill = Object.assign({ atk: 0, def: 0 }, e.pill); // 丹藥永久增加的基礎值
     e.areas = Array.isArray(e.areas) ? e.areas : [];
     for (let i = 0; i < CFG.areaCount; i++) e.areas[i] = Object.assign({ p: 0, boss: false }, e.areas[i]); // p：探索度（0～1000＝0%～100%）
@@ -428,28 +429,38 @@
     while (al.exp >= alchNeed(al.lv)) { al.exp -= alchNeed(al.lv); al.lv++; up++; }
     let msg;
     if (!ok) msg = `${p.name}煉製失敗`;
-    else if (p.heal) {
-      const hs = heroStats();
-      if (rt.hp == null) rt.hp = hs.hp;
-      const before = rt.hp;
-      rt.hp = Math.min(hs.hp, rt.hp + Math.round(hs.hp * p.heal));
-      msg = `${p.name}煉成！回復 ${Math.round(rt.hp - before)} 生命`;
-    } else { e.pill[p.base]++; msg = `${p.name}煉成！基礎${STAT_NAME[p.base]}+1（共 +${e.pill[p.base]}）`; }
+    else if (p.heal) { e.stock[p.id]++; msg = `${p.name}煉成！庫存 ${e.stock[p.id]} 顆`; }
+    else { e.pill[p.base]++; msg = `${p.name}煉成！基礎${STAT_NAME[p.base]}+1（共 +${e.pill[p.base]}）`; }
     msg += `　熟練度+${gain}${up ? `　煉丹升到 Lv.${al.lv}` : ''}`;
-    log((auto ? '自動使用：' : '') + msg);
-    if (!auto || up) toast(`⚗️ ${msg}`);
+    log(msg);
+    toast(`⚗️ ${msg}`);
     save();
     return true;
   }
-  // 回洞府時：低於 70% 用回春丹、低於 90% 用回血丹（回春丹不夠草藥時改用回血丹）
+  // 服用庫存的回血丹／回春丹
+  function usePill(id, auto) {
+    const e = data(), p = CFG.alch.pills.find(x => x.id === id);
+    if (!p || !p.heal || !e.stock[id]) return false;
+    const hs = heroStats();
+    if (rt.hp == null) rt.hp = hs.hp;
+    e.stock[id]--;
+    const before = rt.hp;
+    rt.hp = Math.min(hs.hp, rt.hp + Math.round(hs.hp * p.heal));
+    const msg = `${auto ? '自動使用' : '使用'}${p.name}，回復 ${Math.round(rt.hp - before)} 生命（剩 ${e.stock[id]} 顆）`;
+    log(msg);
+    if (!auto) toast(`⚗️ ${msg}`);
+    save();
+    return true;
+  }
+  // 回洞府時：低於 70% 用回春丹、低於 90% 用回血丹（只用庫存；回春丹沒有庫存時改用回血丹）
   function autoPill() {
     const e = data();
     if (!e.autoPill) return;
     const maxHp = heroStats().hp;
     for (let i = 0; i < 30; i++) {
       const ratio = rt.hp / maxHp;
-      const p = CFG.alch.pills.filter(x => x.auto && e.alch.lv >= x.lv && e.res.herb >= x.herb && ratio < x.auto).sort((a, b) => a.auto - b.auto)[0];
-      if (!p || !brew(p.id, true)) break;
+      const p = CFG.alch.pills.filter(x => x.auto && e.stock[x.id] > 0 && ratio < x.auto).sort((a, b) => a.auto - b.auto)[0];
+      if (!p || !usePill(p.id, true)) break;
     }
   }
 
@@ -758,8 +769,8 @@
           A.pills.map(p => {
             const locked = al.lv < p.lv, lack = e.res.herb < p.herb;
             const eff = p.heal ? `回復 ${Math.round(p.heal * 100)}% 生命` : `永久增加基礎${STAT_NAME[p.base]} 1`;
-            return `<div class="ex-row"><span><b>${p.name}</b>　${eff}<br><span class="ex-note">${locked ? `需煉丹等級 ${p.lv}` : `成功率 ${pillRate(p)}%`}</span>　<span class="${lack ? 'ex-lack' : ''}">${JOB_ICON.herb}${RES_NAME.herb} ${Math.floor(e.res.herb)}/${p.herb}</span></span>${btn('pill:' + p.id, '煉製', locked || lack)}</div>`;
-          }).join('') + `<div class="ex-note">每次煉製成功 +${A.winExp[0]}～${A.winExp[1]}、失敗 +${A.failExp[0]}～${A.failExp[1]} 熟練度。自動用藥：返回洞府時生命低於 ${Math.round(A.pills[1].auto * 100)}% 用${A.pills[1].name}、低於 ${Math.round(A.pills[0].auto * 100)}% 用${A.pills[0].name}。</div>`;
+            return `<div class="ex-row"><span><b>${p.name}</b>　${eff}<br><span class="ex-note">${locked ? `需煉丹等級 ${p.lv}` : `成功率 ${pillRate(p)}%`}</span>　<span class="${lack ? 'ex-lack' : ''}">${JOB_ICON.herb}${RES_NAME.herb} ${Math.floor(e.res.herb)}/${p.herb}</span>${p.heal ? `<br><span class="ex-note">庫存 <b>${e.stock[p.id]}</b> 顆</span>` : ''}</span>${p.heal ? btn('use:' + p.id, '使用', !e.stock[p.id]) : ''}${btn('pill:' + p.id, '煉製', locked || lack)}</div>`;
+          }).join('') + `<div class="ex-note">每次煉製成功 +${A.winExp[0]}～${A.winExp[1]}、失敗 +${A.failExp[0]}～${A.failExp[1]} 熟練度。回血丹與回春丹煉成後存入庫存，可手動使用。自動用藥：返回洞府時，若庫存有藥且生命低於 ${Math.round(A.pills[1].auto * 100)}% 用${A.pills[1].name}、低於 ${Math.round(A.pills[0].auto * 100)}% 用${A.pills[0].name}。</div>`;
       }
       if (caveTab === 'enh') {
         const hs = heroStats();
@@ -797,6 +808,7 @@
     if (act === 'reset') { e.auto = false; STATS.forEach(k => { e.alloc[k] = 0; }); }
     if (act === 'sub') caveTab = a;
     if (act === 'pill') brew(a, false);
+    if (act === 'use') usePill(a, false);
     if (act === 'autopill') e.autoPill = !e.autoPill;
     if (act === 'enh') {
       const cost = CFG.enhance[a](e.enh[a] + 1);
