@@ -54,6 +54,7 @@
     hero: { hp: 100, atk: 10, crit: 0, cdmg: 100, def: 5, spd: 10 }, // crit、cdmg 單位是 %
     perPoint: { hp: 10, atk: 1, crit: 0.3, cdmg: 1, def: 1, spd: 1 },
     critCap: 80,
+    cdmgCap: 1000, // 爆擊傷害上限 %
     spdCap: 100,
     pointsPerLevel: 5,
     expToNext: level => 50 * level,
@@ -137,6 +138,7 @@
     if (e && checked.has(e)) return e;
     e = state.explore = Object.assign({ level: 1, exp: 0, auto: false, name: CFG.defaultHeroName, area: 1, unlocked: 1, cave: 0, gather: 0, retreat: null, autoPill: true }, e);
     e.alloc = Object.assign({ hp: 0, atk: 0, crit: 0, cdmg: 0, def: 0, spd: 0 }, e.alloc);
+    if (e.alloc.cdmg > cdmgMaxPoints()) e.alloc.cdmg = 0; // 舊存檔爆擊傷害超過上限：重置該項，點數退回可分配
     e.res = Object.assign({ food: 0, herb: 0, stone: 0, rune: 0, wood: 0, steel: 0 }, e.res);
     e.workers = Object.assign({ food: 0, herb: 0, stone: 0, wood: 0, steel: 0, rune: 0, idle: 0 }, e.workers);
     e.enh = Object.assign({ hp: 0, atk: 0, def: 0 }, e.enh);
@@ -164,12 +166,13 @@
   const spentPoints = () => STATS.reduce((t, k) => t + data().alloc[k], 0);
   const freePoints = () => totalPoints() - spentPoints();
   const spdMaxPoints = () => Math.ceil((CFG.spdCap - CFG.hero.spd) / CFG.perPoint.spd);
+  const cdmgMaxPoints = () => Math.ceil((CFG.cdmgCap - CFG.hero.cdmg) / CFG.perPoint.cdmg);
   const critMaxPoints = () => Math.ceil((CFG.critCap - CFG.hero.crit) / CFG.perPoint.crit);
   // 某能力最多能投幾點；爆擊率 0 時爆擊傷害不能再加
   function maxPoints(k) {
     if (k === 'spd') return spdMaxPoints();
     if (k === 'crit') return critMaxPoints();
-    if (k === 'cdmg' && !data().alloc.crit) return data().alloc.cdmg;
+    if (k === 'cdmg') return data().alloc.crit ? cdmgMaxPoints() : data().alloc.cdmg;
     return Infinity;
   }
   function heroStats() {
@@ -180,7 +183,7 @@
       hp: boosted('hp'), atk: boosted('atk'), def: boosted('def'),
       spd: Math.min(CFG.spdCap, raw('spd')),
       crit: Math.min(CFG.critCap, Math.round(raw('crit') * 10) / 10), // 不受洞府加成
-      cdmg: raw('cdmg'),
+      cdmg: Math.min(CFG.cdmgCap, raw('cdmg')),
     };
   }
   const regen = () => CFG.cave.baseRegen + CFG.cave.regenPerLv * data().cave + heroStats().hp * data().cave * CFG.cave.regenHpPerLv;
@@ -756,7 +759,7 @@
           const value = k === 'crit' ? hs.crit.toFixed(1) + '%' : k === 'cdmg' ? hs.cdmg + '%' : hs[k];
           const extra = k === 'spd' ? `・每 ${CFG.attackInterval(hs.spd).toFixed(1)} 秒攻擊`
             : k === 'crit' ? `・上限 ${CFG.critCap}%`
-            : k === 'cdmg' && !e.alloc.crit ? '・需先投入爆擊率' : '';
+            : k === 'cdmg' ? (e.alloc.crit ? `・上限 ${CFG.cdmgCap}%` : '・需先投入爆擊率') : '';
           return `<div class="ex-row"><span>${STAT_NAME[k]} <b>${value}</b> <span class="ex-note">已投入 ${e.alloc[k]} 點${extra}</span></span>${btn('add:' + k + ':1', '+1', !free || full)}${btn('add:' + k + ':10', '+10', !free || full)}</div>`;
         }).join('') +
         `<div class="ex-note">能力值＝每升 1 級 +${CFG.pointsPerLevel}，加上成就點數（目前 ${Math.round(state.ach.points || 0)}）。</div>`;
