@@ -70,7 +70,9 @@
 
     drop: {
       stone: area => [1, Math.max(1, Math.floor(area / 2))], runeChance: 0.1, gemChance: 0.1,
-      foodChance: 0.5, food: [1, 3], // 只有小怪掉糧食
+      foodChance: 0.5, food: [1, 3], // 只有小怪掉糧食、草藥；同一隻怪只會掉其中一種
+      herbChance: 0.5, herb: [1, 3],
+      bossAgain: 0.005, // 已打過王的區域，每場遭遇王的機率
       bossStone: 20, bossGem: 50, bossRune: area => 10 + 10 * area,
     },
     achGem: area => 60 + 40 * area,
@@ -92,21 +94,33 @@
       def: n => ({ gem: 45 + 5 * n, steel: 2 * n }),
       atk: n => ({ gem: 45 + 5 * n, rune: n }),
     },
-    worker: { max: 12, cost: n => 100 * n, cycle: 10, food: 10, wood: 2, steel: 1, rune: 1, stone: 2, runeWood: 1, eat: 1 }, // 每人每輪產量；runeWood＝做 1 次符文消耗的靈材；eat＝每人每輪吃的糧食
+    worker: { max: 12, cost: n => 100 * n, cycle: 10, food: 10, wood: 2, steel: 1, rune: 1, stone: 2, herb: 3, runeWood: 1, eat: 1 }, // 每人每輪產量；runeWood＝做 1 次符文消耗的靈材；eat＝每人每輪吃的糧食
+
+    // 煉丹：熟練度 0→1 級需 expFirst，之後每級多 expStep；成功率＝rate＋rateLv×煉丹等級（上限 100）
+    alch: {
+      expFirst: 50, expStep: 25, failExp: [1, 3], winExp: [3, 5],
+      pills: [ // lv＝煉丹等級限制；auto＝回洞府時生命比例低於此值自動使用
+        { id: 'heal', name: '回血丹', lv: 0, herb: 5, heal: 0.1, rate: 80, rateLv: 1, auto: 0.9 },
+        { id: 'spring', name: '回春丹', lv: 1, herb: 10, heal: 0.3, rate: 70, rateLv: 1, auto: 0.7 },
+        { id: 'yuan', name: '歸元丹', lv: 3, herb: 30, base: 'def', rate: 50, rateLv: 3 },
+        { id: 'marrow', name: '洗髓丹', lv: 3, herb: 30, base: 'atk', rate: 50, rateLv: 3 },
+      ],
+    },
 
     moveTime: 0.4, winTime: 1.4, loseTime: 1.4, // winTime、loseTime：打完停留秒數，讓傷害數字看得清楚
     bgm: { fight: ['BGM-explore.mp3', 'BGM-battle.mp3'], boss: ['BGM-boss.mp3', 'BGM-demon.mp3'], cave: ['BGM-cave.mp3', 'BGM-explore.mp3', 'BGM-battle.mp3'] },
   };
-  const RES_NAME = { food: '糧食', stone: '靈石', rune: '符文', wood: '靈材', steel: '鋼鐵', gem: '鑽石' };
+  const RES_NAME = { food: '糧食', herb: '草藥', stone: '靈石', rune: '符文', wood: '靈材', steel: '鋼鐵', gem: '鑽石' };
   const STAT_NAME = { hp: '生命', atk: '攻擊', crit: '爆擊率', cdmg: '爆擊傷害', def: '防禦', spd: '速度' };
   const STATS = Object.keys(STAT_NAME);
-  const JOBS = ['food', 'stone', 'wood', 'steel', 'rune']; // 採集工作（畫面順序）
-  const RES_ORDER = ['food', 'stone', 'rune', 'wood', 'steel']; // 採集分頁的資源順序
+  const JOBS = ['food', 'herb', 'stone', 'wood', 'steel', 'rune']; // 採集工作（畫面順序）
+  const RES_ORDER = ['food', 'herb', 'stone', 'rune', 'wood', 'steel']; // 採集分頁的資源順序
   const svg = body => `<svg class="ex-ico" viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
   const ENHANCE = ['hp', 'atk', 'def']; // 強化項目（畫面順序）
   const JOB_ICON = {
     stone: svg('<path d="M12 2l5 6-2 13H9L7 8z" fill="#38bdf8" stroke="#0369a1" stroke-width="1"/><path d="M7 11l-4 4 2 6h4zM17 11l4 4-2 6h-4z" fill="#7dd3fc" stroke="#0369a1" stroke-width="1"/><path d="M12 2v19M7 8l5 3 5-3" stroke="#e0f2fe" stroke-width=".9" fill="none"/>'),
     food: svg('<path d="M12 22V9" stroke="#a3a13a" stroke-width="1.8"/><g fill="#f5c542" stroke="#a87f14" stroke-width=".8"><ellipse cx="12" cy="5" rx="2.2" ry="3.5"/><ellipse cx="8" cy="10" rx="2.2" ry="3.5" transform="rotate(-35 8 10)"/><ellipse cx="16" cy="10" rx="2.2" ry="3.5" transform="rotate(35 16 10)"/><ellipse cx="8" cy="16" rx="2.2" ry="3.5" transform="rotate(-35 8 16)"/><ellipse cx="16" cy="16" rx="2.2" ry="3.5" transform="rotate(35 16 16)"/></g>'),
+    herb: svg('<path d="M12 22V10" stroke="#3f7d2a" stroke-width="1.8" fill="none"/><path d="M12 14C6 14 3 10 3 5c6 0 9 3 9 9z" fill="#4ade80" stroke="#166534" stroke-width="1"/><path d="M12 11c0-5 3-8 9-8 0 5-3 8-9 8z" fill="#86efac" stroke="#166534" stroke-width="1"/>'),
     gem: svg('<path d="M6 3h12l4 6-10 12L2 9z" fill="#22d3ee" stroke="#0e7490" stroke-width="1"/><path d="M2 9h20M9 3l-2 6 5 12 5-12-2-6" stroke="#cffafe" stroke-width=".9" fill="none"/>'),
     wood: svg('<path d="M7 6h11a4 6 0 0 1 0 12H7z" fill="#8b5a2b"/><path d="M10 10h8M9 14h7" stroke="#5c3a1a" stroke-width="1.3" fill="none"/><ellipse cx="7" cy="12" rx="4.5" ry="6" fill="#e0b277" stroke="#8b5a2b" stroke-width="1.5"/><ellipse cx="7" cy="12" rx="2" ry="3" fill="none" stroke="#8b5a2b"/>'),
     steel: svg('<path d="M7 7h10l2 5H5z" fill="#f1f5f9"/><path d="M5 12h14l3 7H2z" fill="#aab4c0"/><path d="M8 8.5h5" stroke="#fff" stroke-width="1.3"/>'),
@@ -121,11 +135,13 @@
   function data() {
     let e = state.explore;
     if (e && checked.has(e)) return e;
-    e = state.explore = Object.assign({ level: 1, exp: 0, auto: false, name: CFG.defaultHeroName, area: 1, unlocked: 1, cave: 0, gather: 0, retreat: null }, e);
+    e = state.explore = Object.assign({ level: 1, exp: 0, auto: false, name: CFG.defaultHeroName, area: 1, unlocked: 1, cave: 0, gather: 0, retreat: null, autoPill: true }, e);
     e.alloc = Object.assign({ hp: 0, atk: 0, crit: 0, cdmg: 0, def: 0, spd: 0 }, e.alloc);
-    e.res = Object.assign({ food: 0, stone: 0, rune: 0, wood: 0, steel: 0 }, e.res);
-    e.workers = Object.assign({ food: 0, stone: 0, wood: 0, steel: 0, rune: 0, idle: 0 }, e.workers);
+    e.res = Object.assign({ food: 0, herb: 0, stone: 0, rune: 0, wood: 0, steel: 0 }, e.res);
+    e.workers = Object.assign({ food: 0, herb: 0, stone: 0, wood: 0, steel: 0, rune: 0, idle: 0 }, e.workers);
     e.enh = Object.assign({ hp: 0, atk: 0, def: 0 }, e.enh);
+    e.alch = Object.assign({ lv: 0, exp: 0 }, e.alch);
+    e.pill = Object.assign({ atk: 0, def: 0 }, e.pill); // 丹藥永久增加的基礎值
     e.areas = Array.isArray(e.areas) ? e.areas : [];
     for (let i = 0; i < CFG.areaCount; i++) e.areas[i] = Object.assign({ p: 0, boss: false }, e.areas[i]); // p：探索度（0～1000＝0%～100%）
     // done：這一關是否已自動前進過（舊存檔裡已完成的關卡視為前進過，回頭刷不會被帶走）
@@ -157,7 +173,7 @@
   }
   function heroStats() {
     const e = data(), m = Math.pow(CFG.cave.statMul, e.cave);
-    const raw = k => CFG.hero[k] + CFG.perPoint[k] * e.alloc[k];
+    const raw = k => CFG.hero[k] + CFG.perPoint[k] * e.alloc[k] + (e.pill[k] || 0); // 丹藥是基礎值，會一起乘洞府與強化
     const boosted = k => Math.round(raw(k) * m * Math.pow(CFG.enhanceMul, e.enh[k])); // 連乘後才四捨五入
     return {
       hp: boosted('hp'), atk: boosted('atk'), def: boosted('def'),
@@ -198,6 +214,8 @@
     return s;
   }
   const damage = (atk, def) => Math.max(1, atk - def);
+  // 神器「不朽玄甲令」：探索模式受到傷害減少 %（relicImmortalPct 在主程式）；至少仍受到 1 點傷害
+  const damageTakenMul = () => Math.max(0, 1 - (typeof relicImmortalPct === 'function' ? relicImmortalPct() : 0) / 100);
   // 神器「伏魔劍」：最終傷害＝神器總等級 × 伏魔劍等級 × 1.2%（固定數值；relicLv、relicTotalLevel 在主程式）
   const finalDamage = () => (typeof relicLv === 'function' ? relicTotalLevel() * relicLv('fumo') * 1.2 / 100 : 0);
   // 主角傷害：原本算法（爆擊＝攻擊×爆傷－防禦）＋最終傷害（不參與爆擊傷害乘算），合計後四捨五入
@@ -209,7 +227,7 @@
   const rt = { running: false, phase: 'idle', t: 0, hp: null, foes: [], target: 0, heroCd: 0, boss: false, fightId: 0, home: true, log: '在洞府休息中' };
 
   const log = msg => { rt.log = msg; };
-  function setPhase(p, t) { rt.phase = p; rt.t = t || 0; }
+  function setPhase(p, t) { rt.phase = p; rt.t = t || 0; if (p === 'rest') rt.pillDone = false; }
 
   function start() {
     if (rt.running) return;
@@ -232,7 +250,7 @@
 
   function spawn() {
     const e = data(), a = e.areas[e.area - 1];
-    const boss = !a.boss && (a.p >= 1000 || (a.p >= 800 && Math.random() < (a.p / 10 - 70) / 100));
+    const boss = a.boss ? Math.random() < CFG.drop.bossAgain : (a.p >= 1000 || (a.p >= 800 && Math.random() < (a.p / 10 - 70) / 100));
     let count = 1;
     if (!boss) {
       let r = Math.random();
@@ -276,10 +294,13 @@
       const rune = Math.random() < CFG.drop.runeChance ? 1 : 0;
       e.res.rune += rune;
       if (Math.random() < CFG.drop.gemChance) gem = 1;
-      const [fLo, fHi] = CFG.drop.food;
-      const food = Math.random() < CFG.drop.foodChance ? fLo + Math.floor(Math.random() * (fHi - fLo + 1)) : 0;
+      // 糧食與草藥擇一：先擲糧食，沒中再擲草藥
+      const roll = Math.random(), [fLo, fHi] = CFG.drop.food, [hLo, hHi] = CFG.drop.herb;
+      const food = roll < CFG.drop.foodChance ? fLo + Math.floor(Math.random() * (fHi - fLo + 1)) : 0;
+      const herb = !food && Math.random() < CFG.drop.herbChance ? hLo + Math.floor(Math.random() * (hHi - hLo + 1)) : 0;
       e.res.food += food;
-      log(`擊倒 ${f.name}　經驗+${f.exp}${food ? `　糧食+${food}` : ''}　靈石+${stone}${rune ? '　符文+1' : ''}${gem ? '　💎+1' : ''}`);
+      e.res.herb += herb;
+      log(`擊倒 ${f.name}　經驗+${f.exp}${food ? `　糧食+${food}` : ''}${herb ? `　草藥+${herb}` : ''}　靈石+${stone}${rune ? '　符文+1' : ''}${gem ? '　💎+1' : ''}`);
     }
     e.exp += f.exp;
     let up = 0;
@@ -349,7 +370,7 @@
       for (let i = 0; i < rt.foes.length; i++) {
         const f = rt.foes[i];
         if (f.hp <= 0 || f.cd > 1e-9) continue;
-        const d = damage(f.atk, hs.def);
+        const d = Math.max(1, Math.round(damage(f.atk, hs.def) * damageTakenMul()));
         rt.hp = Math.max(0, rt.hp - d);
         f.cd += CFG.attackInterval(f.spd);
         fx(i, 'hero', d);
@@ -366,6 +387,7 @@
     while (e.gather >= CFG.worker.cycle) {
       e.gather -= CFG.worker.cycle;
       e.res.food += w.food * CFG.worker.food;
+      e.res.herb += w.herb * CFG.worker.herb;
       e.res.stone += w.stone * CFG.worker.stone;
       e.res.wood += w.wood * CFG.worker.wood;
       e.res.steel += w.steel * CFG.worker.steel;
@@ -391,6 +413,46 @@
     toast('🌾 糧食不足！員工全部改為閒置');
   }
 
+  /* ══════════ 煉丹 ══════════ */
+  const alchNeed = lv => CFG.alch.expFirst + CFG.alch.expStep * lv;
+  const pillRate = p => Math.min(100, p.rate + p.rateLv * data().alch.lv);
+  function brew(id, auto) {
+    const e = data(), al = e.alch, p = CFG.alch.pills.find(x => x.id === id);
+    if (!p || al.lv < p.lv || e.res.herb < p.herb) return false;
+    e.res.herb -= p.herb;
+    const ok = Math.random() * 100 < pillRate(p);
+    const [lo, hi] = ok ? CFG.alch.winExp : CFG.alch.failExp;
+    const gain = lo + Math.floor(Math.random() * (hi - lo + 1));
+    al.exp += gain;
+    let up = 0;
+    while (al.exp >= alchNeed(al.lv)) { al.exp -= alchNeed(al.lv); al.lv++; up++; }
+    let msg;
+    if (!ok) msg = `${p.name}煉製失敗`;
+    else if (p.heal) {
+      const hs = heroStats();
+      if (rt.hp == null) rt.hp = hs.hp;
+      const before = rt.hp;
+      rt.hp = Math.min(hs.hp, rt.hp + Math.round(hs.hp * p.heal));
+      msg = `${p.name}煉成！回復 ${Math.round(rt.hp - before)} 生命`;
+    } else { e.pill[p.base]++; msg = `${p.name}煉成！基礎${STAT_NAME[p.base]}+1（共 +${e.pill[p.base]}）`; }
+    msg += `　熟練度+${gain}${up ? `　煉丹升到 Lv.${al.lv}` : ''}`;
+    log((auto ? '自動使用：' : '') + msg);
+    if (!auto || up) toast(`⚗️ ${msg}`);
+    save();
+    return true;
+  }
+  // 回洞府時：低於 70% 用回春丹、低於 90% 用回血丹（回春丹不夠草藥時改用回血丹）
+  function autoPill() {
+    const e = data();
+    if (!e.autoPill) return;
+    const maxHp = heroStats().hp;
+    for (let i = 0; i < 30; i++) {
+      const ratio = rt.hp / maxHp;
+      const p = CFG.alch.pills.filter(x => x.auto && e.alch.lv >= x.lv && e.res.herb >= x.herb && ratio < x.auto).sort((a, b) => a.auto - b.auto)[0];
+      if (!p || !brew(p.id, true)) break;
+    }
+  }
+
   function tick(dt) {
     const e = data(), hs = heroStats();
     if (e.auto && autoAllocate()) save();
@@ -402,6 +464,7 @@
     rt.t -= dt;
     switch (rt.phase) {
       case 'rest':
+        if (!rt.pillDone) { rt.pillDone = true; autoPill(); }
         if (rt.hp >= hs.hp) { rt.home = false; setPhase('go', CFG.moveTime); log(`前往 ${CFG.areaName(e.area)}`); }
         break;
       case 'go':
@@ -688,7 +751,16 @@
         `<div class="ex-note">能力值＝每升 1 級 +${CFG.pointsPerLevel}，加上成就點數（目前 ${Math.round(state.ach.points || 0)}）。</div>`;
     }
     if (tab === 'cave') {
-      const sub = `<div class="ex-sub">${btn('sub:up', '洞府升級', false, caveTab === 'up')}${btn('sub:enh', '強化', false, caveTab === 'enh')}</div>`;
+      const sub = `<div class="ex-sub">${btn('sub:up', '洞府升級', false, caveTab === 'up')}${btn('sub:enh', '強化', false, caveTab === 'enh')}${btn('sub:alch', '煉丹', false, caveTab === 'alch')}</div>`;
+      if (caveTab === 'alch') {
+        const al = e.alch, A = CFG.alch;
+        return sub + `<div class="ex-row"><span><b>煉丹 Lv.${al.lv}</b>　熟練度 ${al.exp}/${alchNeed(al.lv)}<br><span class="ex-note">丹藥增加基礎防禦 +${e.pill.def}、基礎攻擊 +${e.pill.atk}</span></span>${btn('autopill', e.autoPill ? '自動用藥：開' : '自動用藥：關', false, e.autoPill)}</div>` +
+          A.pills.map(p => {
+            const locked = al.lv < p.lv, lack = e.res.herb < p.herb;
+            const eff = p.heal ? `回復 ${Math.round(p.heal * 100)}% 生命` : `永久增加基礎${STAT_NAME[p.base]} 1`;
+            return `<div class="ex-row"><span><b>${p.name}</b>　${eff}<br><span class="ex-note">${locked ? `需煉丹等級 ${p.lv}` : `成功率 ${pillRate(p)}%`}</span>　<span class="${lack ? 'ex-lack' : ''}">${JOB_ICON.herb}${RES_NAME.herb} ${Math.floor(e.res.herb)}/${p.herb}</span></span>${btn('pill:' + p.id, '煉製', locked || lack)}</div>`;
+          }).join('') + `<div class="ex-note">每次煉製成功 +${A.winExp[0]}～${A.winExp[1]}、失敗 +${A.failExp[0]}～${A.failExp[1]} 熟練度。自動用藥：返回洞府時生命低於 ${Math.round(A.pills[1].auto * 100)}% 用${A.pills[1].name}、低於 ${Math.round(A.pills[0].auto * 100)}% 用${A.pills[0].name}。</div>`;
+      }
       if (caveTab === 'enh') {
         const hs = heroStats();
         return sub + ENHANCE.map(k => {
@@ -724,6 +796,8 @@
     if (act === 'auto') { e.auto = !e.auto; if (e.auto) autoAllocate(); }
     if (act === 'reset') { e.auto = false; STATS.forEach(k => { e.alloc[k] = 0; }); }
     if (act === 'sub') caveTab = a;
+    if (act === 'pill') brew(a, false);
+    if (act === 'autopill') e.autoPill = !e.autoPill;
     if (act === 'enh') {
       const cost = CFG.enhance[a](e.enh[a] + 1);
       if (!canPay(cost)) return;
@@ -803,7 +877,7 @@
       const need = total * W.eat, wood = w.wood * W.wood;
       const made = Math.min(w.rune, Math.floor((e.res.wood + wood) / W.runeWood));
       // 每輪淨增減＝生產－消耗
-      const net = { food: w.food * W.food - need, stone: w.stone * W.stone, rune: made * W.rune, wood: wood - made * W.runeWood, steel: w.steel * W.steel };
+      const net = { food: w.food * W.food - need, herb: w.herb * W.herb, stone: w.stone * W.stone, rune: made * W.rune, wood: wood - made * W.runeWood, steel: w.steel * W.steel };
       RES_ORDER.forEach(k => {
         setText('exAmt-' + k, String(Math.floor(e.res[k])));
         const d = $('exDelta-' + k), v = net[k];
