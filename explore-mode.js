@@ -138,6 +138,16 @@
       ],
     },
 
+    // 商店：cost 付出、get 獲得（鑽石與探索資源都可以當成本）
+    shop: [
+      { cost: { gem: 50 }, get: { stone: 1000 } },
+      { cost: { stone: 10000 }, get: { rune: 100 } },
+      { cost: { stone: 10000 }, get: { steel: 200 } },
+      { cost: { stone: 10000 }, get: { herb: 300 } },
+      { cost: { stone: 10000 }, get: { wood: 400 } },
+      { cost: { stone: 10000 }, get: { food: 600 } },
+    ],
+
     moveTime: 0.4, winTime: 1.4, loseTime: 1.4, // winTime、loseTime：打完停留秒數，讓傷害數字看得清楚
     bgm: { fight: ['BGM-explore.mp3', 'BGM-battle.mp3'], boss: ['BGM-boss.mp3', 'BGM-demon.mp3'], cave: ['BGM-cave.mp3', 'BGM-explore.mp3', 'BGM-battle.mp3'] },
   };
@@ -634,6 +644,7 @@
       <button type="button" class="ex-mini" data-t="stat">能力</button>
       <button type="button" class="ex-mini" data-t="cave">洞府</button>
       <button type="button" class="ex-mini" data-t="gather">採集</button>
+      <button type="button" class="ex-mini" data-t="shop">商店</button>
     </div>
     <div id="exBody"></div>`;
   document.getElementById('levelSelectPanel').after(panel);
@@ -817,6 +828,14 @@
       return sub + `<div class="ex-row"><span><b>洞府 ${e.cave} 級</b><br>回復 ${+regen().toFixed(1)} 生命/秒　攻、防、生命 +${Math.round((Math.pow(CFG.cave.statMul, e.cave) - 1) * 100)}%</span>${btn('cave', `升到 ${n} 級`, !canPay(cost))}</div>` +
         Object.keys(cost).map(k => `<div class="ex-row"><span>${JOB_ICON[k]}${RES_NAME[k]}</span><span class="${have(k) >= cost[k] ? '' : 'ex-lack'}">${Math.floor(have(k))} / ${cost[k]}</span></div>`).join('');
     }
+    if (tab === 'shop') {
+      const label = o => Object.keys(o).map(k => `${JOB_ICON[k]}${RES_NAME[k]} ${o[k]}`).join('　');
+      return CFG.shop.map((it, i) => {
+        const lack = Object.keys(it.cost).filter(k => have(k) < it.cost[k]);
+        const owned = Object.keys(it.cost).map(k => `<span class="${have(k) >= it.cost[k] ? '' : 'ex-lack'}">持有 ${Math.floor(have(k))}</span>`).join('　');
+        return `<div class="ex-row"><span><b>${label(it.get)}</b><br><span class="ex-note">需要 ${label(it.cost)}</span>　${owned}</span>${btn('shop:' + i, '兌換', lack.length > 0)}</div>`;
+      }).join('') + '<div class="ex-note">鑽石與靈石可兌換各種資源，每按一次兌換一份。</div>';
+    }
     const w = e.workers, total = workerTotal(w), W = CFG.worker;
     const full = total >= W.max, price = W.cost(total + 1);
     const step = (k, d, text, disabled) => `<button type="button" class="ex-mini ex-step" data-act="work:${k}:${d}" aria-label="${RES_NAME[k]}${d > 0 ? '增加' : '減少'} 1 人"${disabled ? ' disabled' : ''}>${text}</button>`;
@@ -840,6 +859,14 @@
     if (act === 'auto') { e.auto = !e.auto; if (e.auto) autoAllocate(); }
     if (act === 'reset') { e.auto = false; STATS.forEach(k => { e.alloc[k] = 0; }); }
     if (act === 'sub') caveTab = a;
+    if (act === 'shop') {
+      const it = CFG.shop[Number(a)];
+      if (!it || !canPay(it.cost)) return;
+      pay(it.cost);
+      Object.keys(it.get).forEach(k => { e.res[k] += it.get[k]; });
+      toast(`🛒 兌換 ${Object.keys(it.get).map(k => RES_NAME[k] + it.get[k]).join('、')}`);
+      syncUI();
+    }
     if (act === 'pill') brew(a, false);
     if (act === 'use') usePill(a, false);
     if (act === 'autopill') e.autoPill = !e.autoPill;
