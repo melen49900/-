@@ -1103,7 +1103,7 @@ const RELICS = [
     eff:lv=>`探索模式傷害+${relicTotalLevel()*lv/100}（神器總等級 ${relicTotalLevel()}）` },
   { key:'immortal', icon:'🛡️', name:'不朽玄甲令',    max:200,
     desc:'探索模式受到傷害減少：<累計答對>×神器等級×1.5%',
-    eff:lv=>`探索模式受到傷害-${Number((Math.max(0,fin(state.qs&&state.qs.correct,0))*lv*1.5).toFixed(1))}%（累計答對 ${fmtNum(fin(state.qs&&state.qs.correct,0))}）` },
+    eff:lv=>`探索模式受到傷害-${Number((Math.max(0,fin(state.qs&&state.qs.correct,0))*lv*0.015).toFixed(2))}（累計答對 ${fmtNum(fin(state.qs&&state.qs.correct,0))}）` },
   { key:'chaos',   icon:'🎁', name:'混沌魔盒',       max:Infinity, chaos:true,
     desc:'最大生命及攻擊力每神器等級皆額外增加1.8%',
     eff:lv=>`最大生命及攻擊力 ×${fmtX(Decimal.pow(1.018,lv))}` },
@@ -1168,7 +1168,7 @@ function equipTotalLevel(){ return activeSlots().reduce((t,s)=>t+getRefine(s), 0
 function relicAbyssMulFor(lv){ return Decimal.pow(1 + lv * 0.0005, maxClearedLevel()); } // 深淵意志：最大生命 (1+0.0005×等級)^通關層數
 function relicAbyssMul(){ return relicAbyssMulFor(relicLv('abyss')); }
 function relicHpMul(){ return relicAbyssMul().mul(chaosMul()).mul((1 + fin(state.up.hp,0) * relicLv('aurora') * 0.005) * (1 + equipTotalLevel() * relicLv('dragon') * 0.01) * relicWisdomMul()).mul(relicShieldMul()).mul(relicBannerMulFor(relicLv('banner'))); } // 極光法陣守護 × 龍骨重鎧 × 智慧之神的祝福／護盾：連乘
-function relicImmortalPct(){ return Math.max(0, fin(state.qs && state.qs.correct, 0)) * relicLv('immortal') * 1.5; } // 不朽玄甲令：探索模式受到傷害減少 % ＝ 累計答對 × 神器等級 × 1.5
+function relicImmortalReduce(){ return Math.max(0, fin(state.qs && state.qs.correct, 0)) * relicLv('immortal') * 0.015; } // 不朽玄甲令：探索模式受到傷害減少（固定數值）＝ 累計答對 × 神器等級 × 1.5%
 function relicWisdomMul(){ return 1 + Math.max(0, fin(state.qs && state.qs.correct, 0)) * relicLv('wisdom') * 0.007; } // 智慧之神的祝福：累計答對 × 神器等級 × 0.7%（同時強化生命及攻擊）
 function relicSwordMul(){ return Decimal.pow(1 + 0.0002 * relicLv('sword'), Math.max(0, fin(state.qs && state.qs.correct, 0))); }   // 智慧之神的長劍：攻擊力 (1+0.0002×等級)^累計答對
 function relicBannerKills(){ return Math.max(0, Math.round(fin(state.totalKills, 0))); }

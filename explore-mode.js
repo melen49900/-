@@ -214,8 +214,8 @@
     return s;
   }
   const damage = (atk, def) => Math.max(1, atk - def);
-  // 神器「不朽玄甲令」：探索模式受到傷害減少 %（relicImmortalPct 在主程式）；至少仍受到 1 點傷害
-  const damageTakenMul = () => Math.max(0, 1 - (typeof relicImmortalPct === 'function' ? relicImmortalPct() : 0) / 100);
+  // 神器「不朽玄甲令」：探索模式受到的傷害固定減少 累計答對×神器等級×1.5%（relicImmortalReduce 在主程式）；至少仍受到 1 點傷害
+  const damageReduce = () => (typeof relicImmortalReduce === 'function' ? relicImmortalReduce() : 0);
   // 神器「伏魔劍」：最終傷害＝神器總等級 × 伏魔劍等級 × 1.2%（固定數值；relicLv、relicTotalLevel 在主程式）
   const finalDamage = () => (typeof relicLv === 'function' ? relicTotalLevel() * relicLv('fumo') * 1.2 / 100 : 0);
   // 主角傷害：原本算法（爆擊＝攻擊×爆傷－防禦）＋最終傷害（不參與爆擊傷害乘算），合計後四捨五入
@@ -370,7 +370,7 @@
       for (let i = 0; i < rt.foes.length; i++) {
         const f = rt.foes[i];
         if (f.hp <= 0 || f.cd > 1e-9) continue;
-        const d = Math.max(1, Math.round(damage(f.atk, hs.def) * damageTakenMul()));
+        const d = Math.max(1, Math.round(damage(f.atk, hs.def) - damageReduce()));
         rt.hp = Math.max(0, rt.hp - d);
         f.cd += CFG.attackInterval(f.spd);
         fx(i, 'hero', d);
