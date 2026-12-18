@@ -90,9 +90,9 @@
     expToNext: level => 50 * level,
 
     monster: { hp: 30, atk: 8, def: 4, spd: 8 }, // 第 1 關
-    growth: 1.5,                                  // 每關血、攻、防倍率
+    growth: { hp: 1.55, atk: 1.33, def: 1.4 },    // 每關血、攻、防各自的倍率
     boss: { hp: 5, atk: 1.5, def: 1.5 },          // 王＝同關小怪的倍數
-    exp: 15, expGrowth: 1.4,                      // 第 1 關小怪經驗、每關倍率
+    exp: 15, expGrowth: 1.35,                     // 第 1 關小怪經驗、每關倍率
     bossExpMul: area => 10 + area,
 
     attackInterval: spd => 30 / spd,              // 秒
@@ -248,9 +248,8 @@
   }
 
   function monsterStats(area, isBoss) {
-    const g = Math.pow(CFG.growth, area - 1);
     const s = {};
-    ['hp', 'atk', 'def'].forEach(k => { s[k] = Math.round(Math.round(CFG.monster[k] * g) * (isBoss ? CFG.boss[k] : 1)); });
+    ['hp', 'atk', 'def'].forEach(k => { s[k] = Math.round(Math.round(CFG.monster[k] * Math.pow(CFG.growth[k], area - 1)) * (isBoss ? CFG.boss[k] : 1)); });
     const spd = CFG.monster.spd + (area - 1);
     s.spd = Math.min(CFG.spdCap, isBoss ? spd + area : spd);
     const exp = Math.round(CFG.exp * Math.pow(CFG.expGrowth, area - 1));
