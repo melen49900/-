@@ -271,5 +271,54 @@
     "spelling": "nuum",
     "audio": "./audio/39.mp3",
     "category": "數字"
+  },
+  {
+    "id": 40,
+    "meaning": "錢",
+    "spelling": "sui",
+    "audio": "./audio/40.mp3",
+    "category": "金錢"
+  },
+  {
+    "id": 41,
+    "meaning": "衣服",
+    "spelling": "ulus",
+    "audio": "./audio/41.mp3",
+    "category": "衣物"
+  },
+  {
+    "id": 42,
+    "meaning": "褲子",
+    "spelling": "sisvahun",
+    "audio": "./audio/42.mp3",
+    "category": "衣物"
+  },
+  {
+    "id": 43,
+    "meaning": "飯",
+    "spelling": "haising",
+    "audio": "./audio/43.mp3",
+    "category": "食物"
+  },
+  {
+    "id": 44,
+    "meaning": "水",
+    "spelling": "danum",
+    "audio": "./audio/44.mp3",
+    "category": "食物"
+  },
+  {
+    "id": 45,
+    "meaning": "蛋",
+    "spelling": "lububunun",
+    "audio": "./audio/45.mp3",
+    "category": "食物"
+  },
+  {
+    "id": 46,
+    "meaning": "黑色",
+    "spelling": "matahdung",
+    "audio": "./audio/46.mp3",
+    "category": "顏色"
   }
 ]
