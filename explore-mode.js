@@ -101,8 +101,8 @@
 
     drop: {
       stone: area => [1, Math.max(1, Math.floor(area / 2))], runeChance: 0.1, gemChance: 0.1,
-      foodChance: 0.5, food: [1, 3], // 只有小怪掉糧食、草藥；同一隻怪只會掉其中一種
-      herbChance: 0.5, herb: [1, 3],
+      foodChance: 0.4, food: [1, 3], // 只有小怪掉糧食、草藥；同一隻怪只會掉其中一種（糧食 40%、草藥 40%、都沒有 20%）
+      herbChance: 0.4, herb: area => { const k = Math.floor((area - 1) / 10); return [1 + k, 3 + k]; }, // 草藥數量：每 10 關上下限各 +1（第 11 關 2～4）
       bossAgain: 0.005, // 已打過王的區域，每場遭遇王的機率
       bossStone: 20, bossGem: 50, bossRune: area => 10 + 10 * area,
     },
@@ -129,12 +129,12 @@
 
     // 煉丹：熟練度 0→1 級需 expFirst，之後每級多 expStep；成功率＝rate＋rateLv×煉丹等級（上限 100）
     alch: {
-      expFirst: 50, expStep: 25, failExp: [1, 3], winExp: [3, 5],
-      pills: [ // lv＝煉丹等級限制；auto＝回洞府時生命比例低於此值自動使用
-        { id: 'heal', name: '回血丹', lv: 0, herb: 5, heal: 0.1, rate: 80, rateLv: 1, auto: 0.9 },
-        { id: 'spring', name: '回春丹', lv: 1, herb: 10, heal: 0.3, rate: 70, rateLv: 1, auto: 0.7 },
-        { id: 'yuan', name: '歸元丹', lv: 3, herb: 30, base: 'def', rate: 50, rateLv: 3 },
-        { id: 'marrow', name: '洗髓丹', lv: 3, herb: 30, base: 'atk', rate: 50, rateLv: 3 },
+      expFirst: 50, expStep: 25,
+      pills: [ // lv＝煉丹等級限制；auto＝回洞府時生命比例低於此值自動使用；failExp、winExp＝失敗／成功獲得的熟練度範圍
+        { id: 'heal', name: '回血丹', lv: 0, herb: 5, heal: 0.1, rate: 80, rateLv: 1, auto: 0.9, failExp: [1, 3], winExp: [3, 5] },
+        { id: 'spring', name: '回春丹', lv: 1, herb: 10, heal: 0.3, rate: 70, rateLv: 1, auto: 0.7, failExp: [2, 4], winExp: [5, 9] },
+        { id: 'yuan', name: '歸元丹', lv: 3, herb: 30, base: 'def', rate: 50, rateLv: 3, failExp: [4, 8], winExp: [9, 15] },
+        { id: 'marrow', name: '洗髓丹', lv: 3, herb: 30, base: 'atk', rate: 50, rateLv: 3, failExp: [4, 8], winExp: [9, 15] },
       ],
     },
 
@@ -215,9 +215,15 @@
     if (k === 'cdmg') return data().alloc.crit ? cdmgMaxPoints() : data().alloc.cdmg;
     return Infinity;
   }
+  // 神器「伏魔劍」：基礎攻擊 + 神器總等級 × 伏魔劍等級 × 0.5%（200 級時＝神器總等級）；視為基礎值，會一起乘洞府與強化
+  const relicAtk = () => (typeof relicLv === 'function' ? relicTotalLevel() * relicLv('fumo') * 0.5 / 100 : 0);
+  // 神器「不朽玄甲令」：基礎防禦 + 累計答對 × 神器等級 × 0.5%（200 級時＝累計答對數）；視為基礎值，會一起乘洞府與強化
+  // relicImmortalReduce 在主程式，已是 0.5% 的算法
+  const relicDef = () => (typeof relicImmortalReduce === 'function' ? relicImmortalReduce() : 0);
+  const relicBase = k => (k === 'atk' ? relicAtk() : k === 'def' ? relicDef() : 0);
   function heroStats() {
     const e = data(), m = Math.pow(CFG.cave.statMul, e.cave);
-    const raw = k => CFG.hero[k] + CFG.perPoint[k] * e.alloc[k] + (e.pill[k] || 0); // 丹藥是基礎值，會一起乘洞府與強化
+    const raw = k => CFG.hero[k] + CFG.perPoint[k] * e.alloc[k] + (e.pill[k] || 0) + relicBase(k); // 丹藥、神器是基礎值，會一起乘洞府與強化
     const boosted = k => Math.round(raw(k) * m * Math.pow(CFG.enhanceMul, e.enh[k])); // 連乘後才四捨五入
     return {
       hp: boosted('hp'), atk: boosted('atk'), def: boosted('def'),
@@ -257,13 +263,9 @@
     return s;
   }
   const damage = (atk, def) => Math.max(1, atk - def);
-  // 神器「不朽玄甲令」：探索模式受到的傷害固定減少 累計答對×神器等級×1.5%（relicImmortalReduce 在主程式）；至少仍受到 1 點傷害
-  const damageReduce = () => (typeof relicImmortalReduce === 'function' ? relicImmortalReduce() : 0);
-  // 神器「伏魔劍」：最終傷害＝神器總等級 × 伏魔劍等級 × 1.2%（固定數值；relicLv、relicTotalLevel 在主程式）
-  const finalDamage = () => (typeof relicLv === 'function' ? relicTotalLevel() * relicLv('fumo') * 1.2 / 100 : 0);
-  // 主角傷害：原本算法（爆擊＝攻擊×爆傷－防禦）＋最終傷害（不參與爆擊傷害乘算），合計後四捨五入
+  // 主角傷害：（攻擊［已含伏魔劍］× 爆傷）－敵人防禦，至少 1
   function heroDamage(hs, def, crit) {
-    return Math.round(damage(crit ? Math.round(hs.atk * hs.cdmg / 100) : hs.atk, def) + finalDamage());
+    return damage(crit ? Math.round(hs.atk * hs.cdmg / 100) : hs.atk, def);
   }
 
   /* ══════════ 執行中的狀態（不存檔） ══════════ */
@@ -338,9 +340,9 @@
       e.res.rune += rune;
       if (Math.random() < CFG.drop.gemChance) gem = 1;
       // 糧食與草藥擇一：先擲糧食，沒中再擲草藥
-      const roll = Math.random(), [fLo, fHi] = CFG.drop.food, [hLo, hHi] = CFG.drop.herb;
+      const roll = Math.random(), [fLo, fHi] = CFG.drop.food, [hLo, hHi] = CFG.drop.herb(n);
       const food = roll < CFG.drop.foodChance ? fLo + Math.floor(Math.random() * (fHi - fLo + 1)) : 0;
-      const herb = !food && Math.random() < CFG.drop.herbChance ? hLo + Math.floor(Math.random() * (hHi - hLo + 1)) : 0;
+      const herb = !food && roll < CFG.drop.foodChance + CFG.drop.herbChance ? hLo + Math.floor(Math.random() * (hHi - hLo + 1)) : 0;
       e.res.food += food;
       e.res.herb += herb;
       log(`擊倒 ${f.name}　經驗+${f.exp}${food ? `　糧食+${food}` : ''}${herb ? `　草藥+${herb}` : ''}　靈石+${stone}${rune ? '　符文+1' : ''}${gem ? '　💎+1' : ''}`);
@@ -413,7 +415,7 @@
       for (let i = 0; i < rt.foes.length; i++) {
         const f = rt.foes[i];
         if (f.hp <= 0 || f.cd > 1e-9) continue;
-        const d = Math.max(1, Math.round(damage(f.atk, hs.def) - damageReduce()));
+        const d = damage(f.atk, hs.def); // 不朽玄甲令已併入防禦
         rt.hp = Math.max(0, rt.hp - d);
         f.cd += CFG.attackInterval(f.spd);
         fx(i, 'hero', d);
@@ -464,7 +466,7 @@
     if (!p || al.lv < p.lv || e.res.herb < p.herb) return false;
     e.res.herb -= p.herb;
     const ok = Math.random() * 100 < pillRate(p);
-    const [lo, hi] = ok ? CFG.alch.winExp : CFG.alch.failExp;
+    const [lo, hi] = ok ? p.winExp : p.failExp;
     const gain = lo + Math.floor(Math.random() * (hi - lo + 1));
     al.exp += gain;
     let up = 0;
@@ -813,7 +815,7 @@
             const locked = al.lv < p.lv, lack = e.res.herb < p.herb;
             const eff = p.heal ? `回復 ${Math.round(p.heal * 100)}% 生命` : `永久增加基礎${STAT_NAME[p.base]} 1`;
             return `<div class="ex-row"><span><b>${p.name}</b>　${eff}<br><span class="ex-note">${locked ? `需煉丹等級 ${p.lv}` : `成功率 ${pillRate(p)}%`}</span>　<span class="${lack ? 'ex-lack' : ''}">${JOB_ICON.herb}${RES_NAME.herb} ${Math.floor(e.res.herb)}/${p.herb}</span>${p.heal ? `<br><span class="ex-note">庫存 <b>${e.stock[p.id]}</b> 顆</span>` : ''}</span>${p.heal ? btn('use:' + p.id, '使用', !e.stock[p.id]) : ''}${btn('pill:' + p.id, '煉製', locked || lack)}</div>`;
-          }).join('') + `<div class="ex-note">每次煉製成功 +${A.winExp[0]}～${A.winExp[1]}、失敗 +${A.failExp[0]}～${A.failExp[1]} 熟練度。回血丹與回春丹煉成後存入庫存，可手動使用。自動用藥：返回洞府時，若庫存有藥且生命低於 ${Math.round(A.pills[1].auto * 100)}% 用${A.pills[1].name}、低於 ${Math.round(A.pills[0].auto * 100)}% 用${A.pills[0].name}。</div>`;
+          }).join('') + `<div class="ex-note">熟練度獎勵（成功／失敗）：${A.pills.map(p => `${p.name} +${p.winExp[0]}～${p.winExp[1]}／+${p.failExp[0]}～${p.failExp[1]}`).join('、')}。回血丹與回春丹煉成後存入庫存，可手動使用。自動用藥：返回洞府時，若庫存有藥且生命低於 ${Math.round(A.pills[1].auto * 100)}% 用${A.pills[1].name}、低於 ${Math.round(A.pills[0].auto * 100)}% 用${A.pills[0].name}。</div>`;
       }
       if (caveTab === 'enh') {
         const hs = heroStats();

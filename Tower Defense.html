@@ -1099,11 +1099,15 @@ const RELICS = [
     desc:'增加無盡深淵模式跳關率，神器等級×1%',
     eff:lv=>`深淵跳關率+${lv}%` },
   { key:'fumo',    icon:'⚔️', name:'伏魔劍',         max:200,
-    desc:'探索模式傷害增加：〈神器總等級〉× 神器等級 × 1.2%',
-    eff:lv=>`探索模式傷害+${relicTotalLevel()*lv/100}（神器總等級 ${relicTotalLevel()}）` },
+    desc:'探索模式基礎攻擊增加：〈神器總等級〉× 神器等級 × 0.5%（會套用洞府加成與強化）',
+    eff:lv=>`探索模式基礎攻擊+${Number((relicTotalLevel()*lv*0.005).toFixed(2))}（神器總等級 ${relicTotalLevel()}）` },
   { key:'immortal', icon:'🛡️', name:'不朽玄甲令',    max:200,
-    desc:'探索模式受到傷害減少：<累計答對>×神器等級×1.5%',
-    eff:lv=>`探索模式受到傷害-${Number((Math.max(0,fin(state.qs&&state.qs.correct,0))*lv*0.015).toFixed(2))}（累計答對 ${fmtNum(fin(state.qs&&state.qs.correct,0))}）` },
+    desc:'探索模式基礎防禦增加：<累計答對>×神器等級×0.5%（會套用洞府加成與強化）',
+    eff:lv=>`探索模式基礎防禦+${Number((Math.max(0,fin(state.qs&&state.qs.correct,0))*lv*0.005).toFixed(2))}（累計答對 ${fmtNum(fin(state.qs&&state.qs.correct,0))}）` },
+  { key:'bell',    icon:'🔔', name:'破界之鐘',       max:50,
+    // 解鎖：無
+    desc:lv=>`最大生命及攻擊力每<探索完成關卡>皆額外增加${fmtPct(lv*0.2,1)}%（不含探索模式）`,
+    eff:lv=>`最大生命及攻擊力 ×${fmtX(Decimal.pow(1+lv*0.002, relicBellAreas()))}（探索完成 ${relicBellAreas()} 關）` },
   { key:'chaos',   icon:'🎁', name:'混沌魔盒',       max:Infinity, chaos:true,
     desc:'最大生命及攻擊力每神器等級皆額外增加1.8%',
     eff:lv=>`最大生命及攻擊力 ×${fmtX(Decimal.pow(1.018,lv))}` },
@@ -1167,15 +1171,17 @@ function critCap(){ return CRIT_CAP + relicLv('blood'); }
 function equipTotalLevel(){ return activeSlots().reduce((t,s)=>t+getRefine(s), 0); } // 裝備總等級＝各部位精煉等級總和
 function relicAbyssMulFor(lv){ return Decimal.pow(1 + lv * 0.0005, maxClearedLevel()); } // 深淵意志：最大生命 (1+0.0005×等級)^通關層數
 function relicAbyssMul(){ return relicAbyssMulFor(relicLv('abyss')); }
-function relicHpMul(){ return relicAbyssMul().mul(chaosMul()).mul((1 + fin(state.up.hp,0) * relicLv('aurora') * 0.005) * (1 + equipTotalLevel() * relicLv('dragon') * 0.01) * relicWisdomMul()).mul(relicShieldMul()).mul(relicBannerMulFor(relicLv('banner'))); } // 極光法陣守護 × 龍骨重鎧 × 智慧之神的祝福／護盾：連乘
-function relicImmortalReduce(){ return Math.max(0, fin(state.qs && state.qs.correct, 0)) * relicLv('immortal') * 0.015; } // 不朽玄甲令：探索模式受到傷害減少（固定數值）＝ 累計答對 × 神器等級 × 1.5%
+function relicHpMul(){ return relicAbyssMul().mul(chaosMul()).mul((1 + fin(state.up.hp,0) * relicLv('aurora') * 0.005) * (1 + equipTotalLevel() * relicLv('dragon') * 0.01) * relicWisdomMul()).mul(relicShieldMul()).mul(relicBannerMulFor(relicLv('banner'))).mul(relicBellMul()); } // 極光法陣守護 × 龍骨重鎧 × 智慧之神的祝福／護盾：連乘
+function relicImmortalReduce(){ return Math.max(0, fin(state.qs && state.qs.correct, 0)) * relicLv('immortal') * 0.005; } // 不朽玄甲令：探索模式基礎防禦增加（固定數值，explore-mode.js 取用）＝ 累計答對 × 神器等級 × 0.5%
+function relicBellAreas(){ const a = state.explore && state.explore.areas; return Array.isArray(a) ? a.reduce((t,x)=>t + (x && fin(x.p,0) >= 1000 ? 1 : 0), 0) : 0; } // 破界之鐘：探索模式探索度 100% 的關卡數
+function relicBellMul(){ const lv = relicLv('bell'); return lv > 0 ? Decimal.pow(1 + lv * 0.002, relicBellAreas()) : DONE; } // 破界之鐘：最大生命及攻擊力 (1+0.2%×等級)^完成關卡數（不含探索模式）
 function relicWisdomMul(){ return 1 + Math.max(0, fin(state.qs && state.qs.correct, 0)) * relicLv('wisdom') * 0.007; } // 智慧之神的祝福：累計答對 × 神器等級 × 0.7%（同時強化生命及攻擊）
 function relicSwordMul(){ return Decimal.pow(1 + 0.0002 * relicLv('sword'), Math.max(0, fin(state.qs && state.qs.correct, 0))); }   // 智慧之神的長劍：攻擊力 (1+0.0002×等級)^累計答對
 function relicBannerKills(){ return Math.max(0, Math.round(fin(state.totalKills, 0))); }
 function relicBannerStacks(){ return Math.floor(relicBannerKills() / 1000); } // 萬魂幡：層數＝累計擊殺/1000 無條件捨去
 function relicBannerMulFor(lv){ return Decimal.pow(1 + lv * 0.001, relicBannerStacks()); } // 萬魂幡：最大生命 (1+0.001×等級)^層數
 function relicShieldMul(){ return Decimal.pow(1 + 0.0002 * relicLv('shield'), Math.max(0, fin(state.qs && state.qs.correct, 0))); } // 智慧之神的護盾：最大生命 (1+0.0002×等級)^累計答對
-function relicAtkMul(){ return chaosMul().mul((1 + skillTotalLevel() * relicLv('soul') * 0.001) * (1 + relicTotalLevel() * relicLv('sun') * 0.001) * (1 + forgeTotalLevel() * relicLv('forge') * 0.001) * relicWisdomMul()).mul(relicSwordMul()); } // 靈魂迴響 × 烈陽之心 × 淬刃熔爐：連乘
+function relicAtkMul(){ return chaosMul().mul((1 + skillTotalLevel() * relicLv('soul') * 0.001) * (1 + relicTotalLevel() * relicLv('sun') * 0.001) * (1 + forgeTotalLevel() * relicLv('forge') * 0.001) * relicWisdomMul()).mul(relicSwordMul()).mul(relicBellMul()); } // 破界之鐘 × 靈魂迴響 × 烈陽之心 × 淬刃熔爐：連乘
 function relicGreedMul(){ return Decimal.pow(1 + relicLv('greed') * 0.001, relicLv('midas') + relicLv('bowl')); } // 貪婪者之戒：金幣與強化石皆連乘
 function relicMidasMul(){ return (relicLv('midas') > 0 ? Decimal.pow(1.02, relicLv('gold') + relicLv('midas')) : DONE).mul(relicGreedMul()); } // 點石成金：獲得金幣 ×1.02^神器等級（與其他金幣加成連乘）
 function relicGoldExtraPct(){ return fin(state.up.goldboost,0) * relicLv('gold') * 0.5; }
