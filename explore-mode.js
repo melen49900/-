@@ -90,9 +90,9 @@
     expToNext: level => 50 * level,
 
     monster: { hp: 30, atk: 8, def: 4, spd: 8 }, // 第 1 關
-    growth: { hp: 1.55, atk: 1.35, def: 1.43 },    // 每關血、攻、防各自的倍率
+    growth: { hp: 1.55, atk: 1.43, def: 1.48 },    // 每關血、攻、防各自的倍率
     boss: { hp: 5, atk: 1.5, def: 1.5 },          // 王＝同關小怪的倍數
-    exp: 15, expGrowth: 1.34,                     // 第 1 關小怪經驗、每關倍率
+    exp: 15, expGrowth: 1.33,                     // 第 1 關小怪經驗、每關倍率
     bossExpMul: area => 10 + area,
 
     attackInterval: spd => 30 / spd,              // 秒
@@ -488,7 +488,7 @@
     e.stock[id]--;
     const before = rt.hp;
     rt.hp = Math.min(hs.hp, rt.hp + Math.round(hs.hp * p.heal));
-    const msg = `${auto ? '自動使用' : '使用'}${p.name}，回復 ${Math.round(rt.hp - before)} 生命（剩 ${e.stock[id]} 顆）`;
+    const msg = `${auto ? '自動使用' : '使用'}${p.name}，回復 ${fmtNum(Math.round(rt.hp - before))} 生命（剩 ${e.stock[id]} 顆）`;
     log(msg);
     if (!auto) toast(`⚗️ ${msg}`);
     save();
@@ -764,7 +764,7 @@
   }
   function setHp(u, hp, max) {
     u.querySelector('.ex-bar b').style.clipPath = `inset(0 ${100 - Math.max(0, hp / max * 100)}% 0 0)`;
-    u.querySelector('.ex-hp').textContent = `${Math.ceil(hp)}/${max}`;
+    u.querySelector('.ex-hp').textContent = `${fmtNum(Math.ceil(hp))}/${fmtNum(max)}`;
   }
   function flash(el, cls) { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }
   function fx(from, to, dmg, crit) {
@@ -776,7 +776,7 @@
     flash(a, from === 'hero' ? 'ex-lunge-r' : 'ex-lunge-l');
     flash(b, 'ex-hit');
     const inner = b.querySelector('.ex-inner');
-    [['ex-slash', ''], [crit ? 'ex-dmg ex-crit' : 'ex-dmg', (crit ? '爆擊 -' : '-') + dmg]].forEach(([cls, text]) => {
+    [['ex-slash', ''], [crit ? 'ex-dmg ex-crit' : 'ex-dmg', (crit ? '爆擊 -' : '-') + fmtNum(dmg)]].forEach(([cls, text]) => {
       const n = document.createElement('span');
       n.className = cls; n.textContent = text;
       inner.appendChild(n);
@@ -796,7 +796,7 @@
       return `<div class="ex-row"><span><b>Lv.${e.level}</b>　經驗 ${e.exp}/${CFG.expToNext(e.level)}　<br>可分配能力值 <b>${free}</b></span>${btn('auto', e.auto ? '自動分配：開' : '自動分配：關', false, e.auto)}${btn('reset', '重置', !spentPoints())}</div>` +
         STATS.map(k => {
           const full = e.alloc[k] >= maxPoints(k);
-          const value = k === 'crit' ? hs.crit.toFixed(1) + '%' : k === 'cdmg' ? hs.cdmg + '%' : hs[k];
+          const value = k === 'crit' ? hs.crit.toFixed(1) + '%' : k === 'cdmg' ? hs.cdmg + '%' : k === 'spd' ? hs[k] : fmtNum(hs[k]);
           const extra = k === 'spd' ? `・每 ${CFG.attackInterval(hs.spd).toFixed(1)} 秒攻擊`
             : k === 'crit' ? `・上限 ${CFG.critCap}%`
             : k === 'cdmg' ? (e.alloc.crit ? `・上限 ${CFG.cdmgCap}%` : '・需先投入爆擊率') : '';
@@ -808,7 +808,7 @@
       const sub = `<div class="ex-sub">${btn('sub:up', '洞府升級', false, caveTab === 'up')}${btn('sub:enh', '強化', false, caveTab === 'enh')}${btn('sub:alch', '煉丹', false, caveTab === 'alch')}</div>`;
       if (caveTab === 'alch') {
         const al = e.alch, A = CFG.alch;
-        return sub + `<div class="ex-row"><span><b>煉丹 Lv.${al.lv}</b>　熟練度 ${al.exp}/${alchNeed(al.lv)}<br><span class="ex-note">丹藥增加基礎防禦 +${e.pill.def}、基礎攻擊 +${e.pill.atk}</span></span>${btn('autopill', e.autoPill ? '自動用藥：開' : '自動用藥：關', false, e.autoPill)}</div>` +
+        return sub + `<div class="ex-row"><span><b>煉丹 Lv.${al.lv}</b>　熟練度 ${al.exp}/${alchNeed(al.lv)}<br><span class="ex-note">丹藥增加基礎防禦 +${fmtNum(e.pill.def)}、基礎攻擊 +${fmtNum(e.pill.atk)}</span></span>${btn('autopill', e.autoPill ? '自動用藥：開' : '自動用藥：關', false, e.autoPill)}</div>` +
           A.pills.map(p => {
             const locked = al.lv < p.lv, lack = e.res.herb < p.herb;
             const eff = p.heal ? `回復 ${Math.round(p.heal * 100)}% 生命` : `永久增加基礎${STAT_NAME[p.base]} 1`;
@@ -820,11 +820,11 @@
         return sub + ENHANCE.map(k => {
           const lv = e.enh[k], cost = CFG.enhance[k](lv + 1);
           const price = Object.keys(cost).map(r => `<span class="${have(r) >= cost[r] ? '' : 'ex-lack'}">${JOB_ICON[r]}${RES_NAME[r]} ${Math.floor(have(r))}/${cost[r]}</span>`).join('　');
-          return `<div class="ex-row"><span><b>${STAT_NAME[k]}強化 ${lv} 級</b>　+${Math.round((Math.pow(CFG.enhanceMul, lv) - 1) * 100)}%<br><span class="ex-note">目前${STAT_NAME[k]} ${hs[k]}</span><br>${price}</span>${btn('enh:' + k, '強化', !canPay(cost))}</div>`;
+          return `<div class="ex-row"><span><b>${STAT_NAME[k]}強化 ${lv} 級</b>　+${Math.round((Math.pow(CFG.enhanceMul, lv) - 1) * 100)}%<br><span class="ex-note">目前${STAT_NAME[k]} ${fmtNum(hs[k])}</span><br>${price}</span>${btn('enh:' + k, '強化', !canPay(cost))}</div>`;
         }).join('') + '<div class="ex-note">每級 ×1.02（累乘），再與洞府加成連乘後四捨五入。</div>';
       }
       const n = e.cave + 1, cost = CFG.cave.cost(n);
-      return sub + `<div class="ex-row"><span><b>洞府 ${e.cave} 級</b><br>回復 ${+regen().toFixed(1)} 生命/秒　攻、防、生命 +${Math.round((Math.pow(CFG.cave.statMul, e.cave) - 1) * 100)}%</span>${btn('cave', `升到 ${n} 級`, !canPay(cost))}</div>` +
+      return sub + `<div class="ex-row"><span><b>洞府 ${e.cave} 級</b><br>回復 ${fmtPct(regen(), 1)} 生命/秒　攻、防、生命 +${Math.round((Math.pow(CFG.cave.statMul, e.cave) - 1) * 100)}%</span>${btn('cave', `升到 ${n} 級`, !canPay(cost))}</div>` +
         Object.keys(cost).map(k => `<div class="ex-row"><span>${JOB_ICON[k]}${RES_NAME[k]}</span><span class="${have(k) >= cost[k] ? '' : 'ex-lack'}">${Math.floor(have(k))} / ${cost[k]}</span></div>`).join('');
     }
     if (tab === 'shop') {
