@@ -141,11 +141,11 @@
     // 商店：cost 付出、get 獲得（鑽石與探索資源都可以當成本）
     shop: [
       { cost: { gem: 50 }, get: { stone: 1000 } },
-      { cost: { stone: 10000 }, get: { rune: 100 } },
-      { cost: { stone: 10000 }, get: { steel: 200 } },
-      { cost: { stone: 10000 }, get: { herb: 300 } },
-      { cost: { stone: 10000 }, get: { wood: 400 } },
-      { cost: { stone: 10000 }, get: { food: 600 } },
+      { cost: { stone: 1000 }, get: { rune: 30 } },
+      { cost: { stone: 1000 }, get: { steel: 40 } },
+      { cost: { stone: 1000 }, get: { herb: 60 } },
+      { cost: { stone: 1000 }, get: { wood: 80 } },
+      { cost: { stone: 1000 }, get: { food: 160 } },
     ],
 
     moveTime: 0.4, winTime: 1.4, loseTime: 1.4, // winTime、loseTime：打完停留秒數，讓傷害數字看得清楚
