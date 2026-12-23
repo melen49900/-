@@ -82,8 +82,8 @@
     defaultHeroName: '主角',
 
     hero: { hp: 100, atk: 10, crit: 0, cdmg: 100, def: 5, spd: 10 }, // crit、cdmg 單位是 %
-    perPoint: { hp: 10, atk: 1, crit: 0.3, cdmg: 1, def: 1, spd: 1 },
-    critCap: 80,
+    perPoint: { hp: 10, atk: 1, crit: 0.2, cdmg: 1, def: 1, spd: 0.3 },
+    critCap: 75, // 爆擊率上限 %；一般模式神器「嗜血匕首」每級再 +1%（滿級 85%）
     cdmgCap: 1000, // 爆擊傷害上限 %
     spdCap: 100,
     pointsPerLevel: 5,
@@ -148,6 +148,9 @@
       { cost: { stone: 1000 }, get: { food: 160 } },
     ],
 
+    // 戰鬥移動：radius＝方框中心的碰撞半徑（兩個中心至少相距 2 倍）、speed＝每秒像素、pause＝到點後停留秒數
+    move: { radius: 50, speed: [45, 80], pause: [0.1, 0.6] },
+
     moveTime: 0.4, winTime: 1.4, loseTime: 1.4, // winTime、loseTime：打完停留秒數，讓傷害數字看得清楚
     bgm: { fight: ['BGM-explore.mp3', 'BGM-battle.mp3'], boss: ['BGM-boss.mp3', 'BGM-demon.mp3'], cave: ['BGM-cave.mp3', 'BGM-explore.mp3', 'BGM-battle.mp3'] },
   };
@@ -207,7 +210,7 @@
   const freePoints = () => totalPoints() - spentPoints();
   const spdMaxPoints = () => Math.ceil((CFG.spdCap - CFG.hero.spd) / CFG.perPoint.spd);
   const cdmgMaxPoints = () => Math.ceil((CFG.cdmgCap - CFG.hero.cdmg) / CFG.perPoint.cdmg);
-  const critMaxPoints = () => Math.ceil((CFG.critCap - CFG.hero.crit) / CFG.perPoint.crit);
+  const critMaxPoints = () => Math.ceil((critCap() - CFG.hero.crit) / CFG.perPoint.crit - 1e-9);
   // 某能力最多能投幾點；爆擊率 0 時爆擊傷害不能再加
   function maxPoints(k) {
     if (k === 'spd') return spdMaxPoints();
@@ -221,14 +224,17 @@
   // relicImmortalReduce 在主程式，已是 0.5% 的算法
   const relicDef = () => (typeof relicImmortalReduce === 'function' ? relicImmortalReduce() : 0);
   const relicBase = k => (k === 'atk' ? relicAtk() : k === 'def' ? relicDef() : 0);
+  // 神器「嗜血匕首」（代號 blood）：爆擊率上限＋神器等級 %
+  const critCap = () => CFG.critCap + (typeof relicLv === 'function' ? relicLv('blood') : 0);
+  const round1 = v => Math.round(v * 10) / 10;
   function heroStats() {
     const e = data(), m = Math.pow(CFG.cave.statMul, e.cave);
     const raw = k => CFG.hero[k] + CFG.perPoint[k] * e.alloc[k] + (e.pill[k] || 0) + relicBase(k); // 丹藥、神器是基礎值，會一起乘洞府與強化
     const boosted = k => Math.round(raw(k) * m * Math.pow(CFG.enhanceMul, e.enh[k])); // 連乘後才四捨五入
     return {
       hp: boosted('hp'), atk: boosted('atk'), def: boosted('def'),
-      spd: Math.min(CFG.spdCap, raw('spd')),
-      crit: Math.min(CFG.critCap, Math.round(raw('crit') * 10) / 10), // 不受洞府加成
+      spd: Math.min(CFG.spdCap, round1(raw('spd'))),
+      crit: round1(Math.min(critCap(), raw('crit'))), // 不受洞府加成
       cdmg: Math.min(CFG.cdmgCap, raw('cdmg')),
     };
   }
@@ -308,7 +314,10 @@
       const s = monsterStats(e.area, boss);
       rt.foes.push(Object.assign(s, { name: boss ? CFG.bossName(e.area) : CFG.monsterName(e.area, kinds.splice(Math.floor(Math.random() * kinds.length), 1)[0]), max: s.hp, cd: CFG.attackInterval(s.spd) }));
     }
-    rt.target = 0;
+    rt.body = newBody('hero', 0.26, 0.5);
+    const ys = [[0.5], [0.28, 0.73], [0.18, 0.5, 0.82]][count - 1];
+    rt.foes.forEach((f, i) => { f.body = newBody(boss ? 'boss' : 'foe', 0.75, ys[i]); });
+    retarget();
     rt.heroCd = CFG.attackInterval(heroStats().spd);
     rt.fightId++;
     log(boss ? `${CFG.bossName(e.area)} 出現了！` : `遇到 ${count} 隻怪物`);
@@ -389,18 +398,71 @@
     save();
   }
 
+  /* ══════════ 戰場移動：座標是戰場內的像素（方框中心），畫面沒開時也照算 ══════════ */
+  // 戰場與方框大小：畫面開著時由 render() 依實際尺寸更新
+  const box = { W: 360, H: 300, hero: { w: 106, h: 106 }, foe: { w: 106, h: 81 }, boss: { w: 126, h: 119 } };
+  const rand = ([lo, hi]) => lo + Math.random() * (hi - lo);
+  const sizeOf = b => box[b.kind];
+  function clampBody(b) {
+    const { w, h } = sizeOf(b);
+    b.x = Math.min(box.W - w / 2, Math.max(w / 2, b.x));
+    b.y = Math.min(box.H - h / 2, Math.max(h / 2, b.y));
+  }
+  function newGoal(b) {
+    const { w, h } = sizeOf(b);
+    b.tx = rand([w / 2, box.W - w / 2]);
+    b.ty = rand([h / 2, box.H - h / 2]);
+    b.age = 0;
+  }
+  function newBody(kind, rx, ry) {
+    const b = { kind, x: box.W * rx, y: box.H * ry, wait: 0, speed: rand(CFG.move.speed) };
+    newGoal(b);
+    return b;
+  }
+  const liveBodies = () => [rt.body, ...rt.foes.filter(f => f.hp > 0).map(f => f.body)];
+  function moveBodies(dt) {
+    const bodies = liveBodies(), min = 2 * CFG.move.radius;
+    bodies.forEach(b => {
+      if (b.wait > 0) { b.wait -= dt; return; }
+      b.age += dt;
+      if (b.age > 3) newGoal(b); // 被擋住太久就換目的地
+      const dx = b.tx - b.x, dy = b.ty - b.y, d = Math.hypot(dx, dy), s = b.speed * dt;
+      if (d <= s) { b.x = b.tx; b.y = b.ty; newGoal(b); b.wait = rand(CFG.move.pause); }
+      else { b.x += dx / d * s; b.y += dy / d * s; }
+    });
+    for (let pass = 0; pass < 4; pass++) { // 圓形範圍互相推開
+      bodies.forEach((a, i) => bodies.slice(i + 1).forEach(b => {
+        const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 0.01;
+        if (d >= min) return;
+        const px = dx / d * (min - d) / 2, py = dy / d * (min - d) / 2;
+        a.x -= px; a.y -= py; b.x += px; b.y += py;
+      }));
+      bodies.forEach(clampBody);
+    }
+  }
+  // 攻擊目標＝中心距離最近的存活怪物
+  function retarget() {
+    let best = Infinity;
+    rt.foes.forEach((f, i) => {
+      if (f.hp <= 0) return;
+      const d = Math.hypot(f.body.x - rt.body.x, f.body.y - rt.body.y);
+      if (d < best) { best = d; rt.target = i; }
+    });
+  }
+
   /* ══════════ 主迴圈 ══════════ */
   function fight(dt) {
     const hs = heroStats();
     let left = dt;
     while (left > 1e-9) {
       const alive = rt.foes.filter(f => f.hp > 0);
-      const step = Math.min(left, Math.max(0, rt.heroCd), ...alive.map(f => Math.max(0, f.cd)));
+      const step = Math.min(left, 0.05, Math.max(0, rt.heroCd), ...alive.map(f => Math.max(0, f.cd)));
       left -= step;
       rt.heroCd -= step;
       alive.forEach(f => { f.cd -= step; });
+      moveBodies(step);
+      retarget();
       if (rt.heroCd <= 1e-9) { // 同時出手時主角先打
-        if (!rt.foes[rt.target] || rt.foes[rt.target].hp <= 0) rt.target = rt.foes.findIndex(f => f.hp > 0);
         const f = rt.foes[rt.target];
         const crit = Math.random() * 100 < hs.crit;
         const d = heroDamage(hs, f.def, crit);
@@ -410,6 +472,7 @@
         if (f.hp <= 0) {
           onKill(f);
           if (!rt.foes.some(x => x.hp > 0)) { setPhase('win', CFG.winTime); return; }
+          retarget();
         }
       }
       for (let i = 0; i < rt.foes.length; i++) {
@@ -566,29 +629,32 @@
   #exPctBar{height:6px;border-radius:99px;background:rgba(0,0,0,.4);overflow:hidden;margin-bottom:3px}
   #exPctBar b{display:block;height:100%;background:linear-gradient(90deg,#6ee7b7,#10b981)}
   #exArena{position:relative;height:300px;height:clamp(250px,40vh,300px);border-radius:14px;overflow:hidden;border:1px solid var(--stoneline);background:radial-gradient(120% 100% at 50% 100%,#1f3a34,#140d1a 70%)}
-  .ex-unit{position:absolute;width:42%;transition:left .35s,top .35s;transform:translate(-50%,-50%)}
-  .ex-inner{border-radius:9px;background:rgba(255,255,255,.09);border:1px solid var(--stoneline);padding:5px 5px 3px;position:relative}
+  .ex-unit{position:absolute;width:29.4%;transition:left .1s linear,top .1s linear;transform:translate(-50%,-50%);z-index:1}
+  .ex-inner{box-sizing:border-box;border-radius:9px;background:rgba(40,35,55,.88);border:1px solid var(--stoneline);padding:5px 5px 3px;position:relative}
   .ex-unit.target .ex-inner{border-color:#ffd046}
   /* 倒下後先讓特效播完再轉灰；傷害數字與刀光不跟著變淡 */
   .ex-unit.dead .ex-inner>:not(.ex-dmg):not(.ex-slash){opacity:.25;filter:grayscale(1);transition:opacity .4s .9s,filter .4s .9s}
   .ex-unit.dead .ex-inner{background:transparent;transition:background .4s .9s}
+  .ex-unit.dead{z-index:0}
+  .ex-unit.ex-hero{aspect-ratio:1;z-index:2}
+  .ex-hero .ex-inner{height:100%;display:flex;flex-direction:column}
+  .ex-hero .ex-inner>.ex-name,.ex-hero .ex-bar,.ex-hero .ex-hp{flex-shrink:0}
   .ex-face{white-space:pre-line;text-align:center;line-height:1.25;display:flex;align-items:center;justify-content:center;height:42px;border-radius:7px;background:#4472c4;color:#fff;font-weight:800;font-size:14px}
-  .ex-hero .ex-face{height:96px;background:rgba(68,114,196,.35);font-size:40px}
-  .ex-hero .ex-face img{max-height:100%;max-width:100%}
-  .ex-boss{width:50%}.ex-boss .ex-face{height:80px;background:#7c2d92;font-size:15px}
-  .ex-name{display:block;width:100%;background:none;border:0;color:var(--bone);font-weight:900;font-size:12px;padding:1px 0 3px}
+  .ex-hero .ex-face{position:relative;flex:1;height:auto;min-height:0;background:rgba(68,114,196,.35);font-size:32px}
+  .ex-hero .ex-face img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+  .ex-boss{width:35%}.ex-boss .ex-face{height:80px;background:#7c2d92;font-size:13px}
+  .ex-name{display:block;box-sizing:border-box;width:100%;min-width:0;line-height:1.3;background:none;border:0;color:var(--bone);font-weight:900;font-size:12px;padding:1px 0 3px}
   input.ex-name{background:#fff;color:#111;border-radius:5px;text-align:center}
   .ex-bar{height:9px;margin-top:4px;background:rgba(255,255,255,.18);border-radius:3px;overflow:hidden}
   .ex-bar b{display:block;height:100%;transition:clip-path .25s;background:linear-gradient(90deg,#ffc000,#ff1000)}
   .ex-hero .ex-bar b{background:linear-gradient(90deg,#92d050,#00b050)}
-  .ex-hp{font-size:10px;font-weight:800;text-align:right;font-variant-numeric:tabular-nums}
-  .ex-lunge-r .ex-inner{animation:exLungeR .25s}.ex-lunge-l .ex-inner{animation:exLungeL .25s}
+  .ex-hp{line-height:1.4;font-size:10px;font-weight:800;text-align:right;font-variant-numeric:tabular-nums}
+  .ex-lunge .ex-inner{animation:exLunge .25s}
   .ex-hit .ex-inner{animation:exShake .3s}
   .ex-slash{position:absolute;left:50%;top:50%;width:6px;height:130%;border-radius:6px;background:#ff1f1f;box-shadow:0 0 8px #ff6b6b;pointer-events:none;animation:exSlash .6s forwards;z-index:2}
   .ex-dmg{position:absolute;left:50%;top:14px;z-index:3;white-space:nowrap;font-weight:900;font-size:18px;color:#ffe066;text-shadow:0 1px 3px #000;pointer-events:none;animation:exDmg 1.3s ease-out forwards}
   .ex-dmg.ex-crit{font-size:22px;color:#ff7a3d}
-  @keyframes exLungeR{50%{transform:translateX(16px)}}
-  @keyframes exLungeL{50%{transform:translateX(-16px)}}
+  @keyframes exLunge{50%{transform:translate(var(--lx,0),var(--ly,0))}}
   @keyframes exShake{25%{transform:translateX(-5px)}50%{transform:translateX(5px)}75%{transform:translateX(-3px)}}
   @keyframes exSlash{0%{transform:translate(-50%,-50%) rotate(35deg) scaleY(0)}30%,70%{transform:translate(-50%,-50%) rotate(35deg) scaleY(1);opacity:1}100%{transform:translate(-50%,-50%) rotate(35deg) scaleY(1);opacity:0}}
   @keyframes exDmg{0%{transform:translate(-50%,0);opacity:1}30%{transform:translate(-50%,-16px);opacity:1}70%{transform:translate(-50%,-20px);opacity:1}100%{transform:translate(-50%,-26px);opacity:0}}
@@ -694,7 +760,7 @@
   $('exNext').onclick = () => goArea(data().area + 1);
 
   /* ── 戰場 ── */
-  let builtFight = -1, units = {}, moveClock = 0;
+  let builtFight = -1, units = {};
   const nameWidth = s => [...s].reduce((t, c) => t + (c.charCodeAt(0) < 128 ? 1 : 2), 0);
   function clipName(s) { // 最多 5 個中文字或 10 個英文字母
     let out = '';
@@ -743,26 +809,25 @@
     nameBtn.textContent = data().name;
     nameBtn.onclick = () => editName(nameBtn);
     hero.querySelector('.ex-inner').prepend(nameBtn);
-    units = { hero, foes: rt.foes.map((f, i) => {
+    units = { hero, foes: rt.foes.map(f => {
       const u = makeUnit(rt.boss ? 'ex-boss' : '', f.name.replace('・', '\n')); // 首領稱號與名字分兩行
-      u.onclick = () => { if (f.hp > 0) { rt.target = i; render(); } };
       return u;
     }) };
-    moveClock = 0;
-    moveUnits();
+    placeUnits();
   }
-  // 雙方相對位置隨戰鬥些微移動
-  function moveUnits() {
-    const inFight = rt.phase === 'fight';
-    const j = a => (inFight ? (Math.random() * 2 - 1) * a : 0);
-    const heroX = rt.phase === 'go' || rt.phase === 'fight' || rt.phase === 'win' ? 26 : 23;
-    units.hero.style.left = heroX + j(2) + '%';
-    units.hero.style.top = 50 + j(6) + '%';
-    const ys = [[50], [28, 73], [18, 50, 82]][units.foes.length - 1] || [];
-    units.foes.forEach((u, i) => {
-      u.style.left = 73 + (units.foes.length > 1 ? (i % 2 ? -5 : 3) : 0) + j(3) + '%';
-      u.style.top = ys[i] + j(3) + '%';
-    });
+  // 依目前座標擺放方框，並把實際尺寸回報給移動計算
+  function placeUnits() {
+    if (arena.clientWidth) {
+      box.W = arena.clientWidth; box.H = arena.clientHeight;
+      const measure = (kind, u) => { if (u && u.offsetWidth) box[kind] = { w: u.offsetWidth, h: u.offsetHeight }; };
+      measure('hero', units.hero);
+      measure(rt.boss ? 'boss' : 'foe', units.foes[0]);
+    }
+    const put = (u, x, y) => { u.style.left = x + 'px'; u.style.top = y + 'px'; };
+    const fighting = rt.foes.length && rt.body;
+    if (fighting) put(units.hero, rt.body.x, rt.body.y);
+    else put(units.hero, box.W * (rt.phase === 'go' ? 0.26 : 0.23), box.H * 0.5);
+    units.foes.forEach((u, i) => { const f = rt.foes[i]; if (f) put(u, f.body.x, f.body.y); });
   }
   function setHp(u, hp, max) {
     u.querySelector('.ex-bar b').style.clipPath = `inset(0 ${100 - Math.max(0, hp / max * 100)}% 0 0)`;
@@ -775,7 +840,11 @@
     const a = from === 'hero' ? units.hero : units.foes[from];
     const b = to === 'hero' ? units.hero : units.foes[to];
     if (!a || !b) return;
-    flash(a, from === 'hero' ? 'ex-lunge-r' : 'ex-lunge-l');
+    // 朝對方的方向撲出去
+    const dx = b.offsetLeft - a.offsetLeft, dy = b.offsetTop - a.offsetTop, len = Math.hypot(dx, dy) || 1;
+    a.style.setProperty('--lx', dx / len * 14 + 'px');
+    a.style.setProperty('--ly', dy / len * 14 + 'px');
+    flash(a, 'ex-lunge');
     flash(b, 'ex-hit');
     const inner = b.querySelector('.ex-inner');
     [['ex-slash', ''], [crit ? 'ex-dmg ex-crit' : 'ex-dmg', (crit ? '爆擊 -' : '-') + fmtNum(dmg)]].forEach(([cls, text]) => {
@@ -795,12 +864,12 @@
     const e = data();
     if (tab === 'stat') {
       const hs = heroStats(), free = freePoints();
-      return `<div class="ex-row"><span><b>Lv.${e.level}</b>　經驗 ${e.exp}/${CFG.expToNext(e.level)}　<br>可分配能力值 <b>${free}</b></span>${btn('auto', e.auto ? '自動分配：開' : '自動分配：關', false, e.auto)}${btn('reset', '重置', !spentPoints())}</div>` +
+      return `<div class="ex-row"><span><b>Lv.${e.level}</b>　經驗 ${fmtNum(e.exp)}/${fmtNum(CFG.expToNext(e.level))}　<br>可分配能力值 <b>${free}</b></span>${btn('auto', e.auto ? '自動分配：開' : '自動分配：關', false, e.auto)}${btn('reset', '重置', !spentPoints())}</div>` +
         STATS.map(k => {
           const full = e.alloc[k] >= maxPoints(k);
           const value = k === 'crit' ? hs.crit.toFixed(1) + '%' : k === 'cdmg' ? hs.cdmg + '%' : k === 'spd' ? hs[k] : fmtNum(hs[k]);
           const extra = k === 'spd' ? `・每 ${CFG.attackInterval(hs.spd).toFixed(1)} 秒攻擊`
-            : k === 'crit' ? `・上限 ${CFG.critCap}%`
+            : k === 'crit' ? `・上限 ${critCap()}%${critCap() > CFG.critCap ? `（嗜血匕首 +${critCap() - CFG.critCap}%）` : ''}`
             : k === 'cdmg' ? (e.alloc.crit ? `・上限 ${CFG.cdmgCap}%` : '・需先投入爆擊率') : '';
           return `<div class="ex-row"><span>${STAT_NAME[k]} <b>${value}</b> <span class="ex-note">已投入 ${e.alloc[k]} 點${extra}</span></span>${btn('add:' + k + ':1', '+1', !free || full)}${btn('add:' + k + ':10', '+10', !free || full)}</div>`;
         }).join('') +
@@ -928,8 +997,7 @@
     setText('exLog', rt.log);
 
     if (builtFight !== rt.fightId) buildArena();
-    moveClock++;
-    if (moveClock % 8 === 0 || rt.phase !== 'fight') moveUnits();
+    placeUnits();
     const hs = heroStats();
     setHp(units.hero, rt.hp == null ? hs.hp : rt.hp, hs.hp);
     units.foes.forEach((u, i) => {
